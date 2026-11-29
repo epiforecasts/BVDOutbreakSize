@@ -29,8 +29,7 @@
         zone_share_renewal_kernel, zone_pre_convolution, zone_window_reports,
         zone_gravity_kernel, zone_import_fraction, zone_mixed_outputs,
         zone_unmixed_outputs, zone_split_inputs,
-        patch_outputs, occupancy_outputs, abscond_inputs, split_rows,
-        anchor_differences, anchor_finish, hold_last, onset_offsets,
+        patch_outputs, occupancy_outputs, anchor_differences, anchor_finish,
         _share_out, _admission_centred_shares,
         _background_admission_shares, sum_to_zero_basis,
         _embedded_sum_to_zero_basis, knot_days, bin_row_increments,
@@ -632,28 +631,6 @@
                 "28 × 101", anchor_finish, randn(nrng, 101), big,
                 rand(nrng, 220), 120; perf = true
             )
-        end
-        ## The CR abscond inputs, with either schedule the longer and one
-        ## day, and the row split after the convolution.
-        let arng = Xoshiro(787)
-            add!(
-                "schedules 5 and 3", abscond_inputs, rand(arng, 8),
-                pmf(arng, 5), rand(arng, 8), pmf(arng, 3), rand(arng, 8)
-            )
-            add!(
-                "schedules 3 and 5, one day", abscond_inputs, rand(arng, 1),
-                pmf(arng, 3), rand(arng, 1), pmf(arng, 5), rand(arng, 1)
-            )
-            add!(
-                "n = 220", abscond_inputs, rand(arng, 220), pmf(arng, 35),
-                rand(arng, 220), pmf(arng, 45), rand(arng, 220); perf = true
-            )
-            add!("clamped both ends", onset_offsets, rand(arng, 6), -2, 10)
-            add!("101 dates, D = 28", onset_offsets, rand(arng, 101), 0, 128)
-            add!("one day, held 3", hold_last, rand(arng, 1), 3)
-            add!("n = 220, held 45", hold_last, rand(arng, 220), 45)
-            add!("2 × 6", split_rows, rand(arng, 2, 6))
-            add!("2 × 220", split_rows, rand(arng, 2, 220); perf = true)
         end
         ## The occupancy outputs from its three pools, one day and the
         ## model's size.

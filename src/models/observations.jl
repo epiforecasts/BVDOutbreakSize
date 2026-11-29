@@ -1843,93 +1843,18 @@ function abscond_thinned_flows(
         typeof(κ), eltype(conf_hazard)
     )
     n == 0 && return zeros(T, 0), zeros(T, 0)
-    (; late, pmfs, adm) = abscond_inputs(adm1, pmf1, adm2, pmf2, conf_hazard)
     ## The cohort admitted on day `u` is unconfirmed at lag `j` with
     ## probability `Π_{i ≤ j} (1 - h[u + i - 1])`, the hazard read a day
     ## late, and has not absconded at lag `d` with probability
-    ## `Π_{j ≤ d} (1 - κ unconf_j)`. The hazard holds its last day past the
-    ## grid. The shorter schedule is padded with zeros.
-    unconf = Survival(TimeVarying(late); from = 1)
-    kernel = PerStratum(pmfs) * Survival(κ * unconf; from = 1)
-    flows = Convolution(TimeVarying(kernel, Primary()))(adm)
-    return split_rows(flows)
-end
-
-"""
-$(TYPEDSIGNATURES)
-
-The inputs of the CR spelling of [`abscond_thinned_flows`](@ref): the
-confirmation hazard read a day late and held past the grid, the two stay
-schedules padded with zeros to a common length `(2 × D)`, and the two
-admission series as rows `(2 × n)`. One fill with its own reverse rule, in
-place of a concatenation, a zero block and a transpose.
-"""
-function abscond_inputs(
-        adm1::AbstractVector, pmf1::AbstractVector,
-        adm2::AbstractVector, pmf2::AbstractVector,
-        conf_hazard::AbstractVector
+    ## `Π_{j ≤ d} (1 - κ unconf_j)`. The hazard, as change points, starts a
+    ## day late and holds its last day past the grid. The two stay schedules
+    ## may differ in length, and each flow is one stratum.
+    late = TimeVarying(
+        Pair.([1; 2:(n + 1)], vcat(conf_hazard[1:1], conf_hazard))
     )
-    n = length(adm1)
-    L1, L2 = length(pmf1), length(pmf2)
-    D = max(L1, L2)
-    T = promote_type(
-        eltype(adm1), eltype(pmf1), eltype(adm2), eltype(pmf2),
-        eltype(conf_hazard)
-    )
-    late = Vector{T}(undef, n + D + 1)
-    late[1] = conf_hazard[1]
-    @inbounds for t in 1:n
-        late[t + 1] = conf_hazard[t]
-    end
-    @inbounds for j in 1:D
-        late[n + 1 + j] = conf_hazard[n]
-    end
-    pmfs = zeros(T, 2, D)
-    @inbounds for j in 1:L1
-        pmfs[1, j] = pmf1[j]
-    end
-    @inbounds for j in 1:L2
-        pmfs[2, j] = pmf2[j]
-    end
-    adm = Matrix{T}(undef, 2, n)
-    @inbounds for t in 1:n
-        adm[1, t] = adm1[t]
-        adm[2, t] = adm2[t]
-    end
-    return (; late, pmfs, adm)
-end
-
-"""
-$(TYPEDSIGNATURES)
-
-`x` followed by `m` copies of its last value, with its own reverse rule.
-"""
-function hold_last(x::AbstractVector, m::Integer)
-    n = length(x)
-    y = Vector{eltype(x)}(undef, n + m)
-    @inbounds for t in 1:n
-        y[t] = x[t]
-    end
-    @inbounds for j in 1:m
-        y[n + j] = x[n]
-    end
-    return y
-end
-
-"""
-$(TYPEDSIGNATURES)
-
-The two rows of a `(2 × n)` matrix as vectors, with its own reverse rule.
-"""
-function split_rows(M::AbstractMatrix)
-    n = size(M, 2)
-    r1 = Vector{eltype(M)}(undef, n)
-    r2 = Vector{eltype(M)}(undef, n)
-    @inbounds for t in 1:n
-        r1[t] = M[1, t]
-        r2[t] = M[2, t]
-    end
-    return r1, r2
+    unconf = Survival(late; from = 1)
+    kernel = PerStratum([pmf1, pmf2]) * Survival(κ * unconf; from = 1)
+    return Convolution(TimeVarying(kernel, Primary()))((adm1, adm2))
 end
 
 """
@@ -2149,9 +2074,9 @@ function two_clock_confirmed(
     n == 0 && return zeros(T, 0)
     ## The cohort admitted on day `u` is confirmed by lag `d` with
     ## probability `1 - Π_{j ≤ d} (1 - h[u + j])`; the hazard holds its last
-    ## day past the grid.
-    h = hold_last(conf_hazard, L)
-    confirmed = S_clin * (1 - Survival(TimeVarying(h); from = 1))
+    ## day past the grid, as change points do.
+    h = TimeVarying(Pair.(1:n, conf_hazard))
+    confirmed = S_clin * (1 - Survival(h; from = 1))
     return Convolution(TimeVarying(confirmed, Primary()))(A_bvd)
 end
 
@@ -3418,9 +3343,7 @@ delay CDF's numerators alongside its denominator `table[D, k]`. Returns a
 
 [`onset_reporting_model`](@ref) builds one table over its own onset-date
 grid, which [`onset_report_anchor_series`](@ref) and
-[`onset_report_moments`](@ref) then both read, so the reporting hazard is
-evaluated once per `(delay, onset date)` cell for the whole stream rather
-than once per use. Pure, top-level, single indexed loop (see
+[`onset_report_moments`](@ref) both read. Pure and top-level (see
 [`onset_report_cdf`](@ref) for the AD-safety rationale).
 """
 function onset_report_cdf_table(
@@ -3433,29 +3356,18 @@ function onset_report_cdf_table(
     D, ng = length(logit_h0), length(γ)
     (nu == 0 || D == 0) && return zeros(T, D, nu)
     ## Column `k`, onset date `u_lo + k - 1`, reads the calendar offset of
-    ## delay `l + 1` at `k + l + u_lo - grid_start`, clamped to the grid.
-    γk = onset_offsets(γ, Int(u_lo) - Int(grid_start), nu + D - 1)
-    hazard = Derived(_logistic_sum, logit_h0, TimeVarying(γk))
+    ## delay `l + 1` at `k + l + u_lo - grid_start`, clamped to the grid:
+    ## change points from the first day read, holding the last.
+    off = Int(u_lo) - Int(grid_start)
+    first_day = clamp(1 + off, 1, ng)
+    γk = TimeVarying(
+        Pair.([1; ((first_day + 1):ng) .- off], γ[first_day:ng])
+    )
+    hazard = Derived(_logistic_sum, logit_h0, γk)
     return kernel_weights(TimeVarying(1 - Survival(hazard), Primary()), nu)
 end
 
 _logistic_sum(a, b) = logistic(a + b)
-
-"""
-$(TYPEDSIGNATURES)
-
-The calendar offsets `γ` read at days `1 + off … m + off`, clamped to the
-grid, for [`onset_report_cdf_table`](@ref). A plain loop with its own
-reverse rule.
-"""
-function onset_offsets(γ::AbstractVector, off::Integer, m::Integer)
-    ng = length(γ)
-    y = Vector{eltype(γ)}(undef, m)
-    @inbounds for t in 1:m
-        y[t] = γ[clamp(t + off, 1, ng)]
-    end
-    return y
-end
 
 ## The survival recurrence of each onset date's delay column, as
 ## `onset_report_expected_total` walks it (`onset_report_cdf_table` takes the
@@ -3505,8 +3417,7 @@ function onset_report_anchor(
         γ::AbstractVector, u::Integer, grid_start::Integer,
         a::AbstractVector
     )
-    table = onset_report_cdf_table(logit_h0, γ, grid_start, u, u)
-    return onset_report_anchor_series(table, u, a)[1]
+    return onset_report_anchor_series(logit_h0, γ, grid_start, u, u, a)[1]
 end
 
 """
@@ -3523,11 +3434,24 @@ function onset_report_anchor_series(
         γ::AbstractVector, grid_start::Integer, grid_end::Integer,
         a::AbstractVector
     )
-    table = onset_report_cdf_table(
-        logit_h0, γ, grid_start,
-        grid_start, grid_end
+    return onset_report_anchor_series(
+        logit_h0, γ, grid_start, grid_start, grid_end, a
     )
-    return onset_report_anchor_series(table, grid_start, a)
+end
+
+"""
+    onset_report_anchor_series(logit_h0, γ, γ_start, u_lo, u_hi, a)
+
+[`onset_report_anchor`](@ref) for every onset date `u in u_lo:u_hi`, with
+`γ` on the calendar grid from day `γ_start`, over the delay-CDF table
+[`onset_report_cdf_table`](@ref) built here.
+"""
+function onset_report_anchor_series(
+        logit_h0::AbstractVector, γ::AbstractVector, γ_start::Integer,
+        u_lo::Integer, u_hi::Integer, a::AbstractVector
+    )
+    table = onset_report_cdf_table(logit_h0, γ, γ_start, u_lo, u_hi)
+    return onset_report_anchor_series(table, u_lo, a)
 end
 
 """
@@ -3595,7 +3519,6 @@ function anchor_finish(
     end
     return out
 end
-
 """
     onset_report_moments(onsets, logit_h0, γ, grid_start, alpha, onset_idx,
         cur_report_idx, prev_report_idx)
@@ -4229,17 +4152,13 @@ hyperparameters re-exposed at this level for the pairs-plot summary.
     ## ascertainment `anchor` (the confirmed pipeline's own series, or the
     ## length-1 constant default). Attached unprefixed for the same reason.
     ## One delay-CDF table over the onset-date grid, read by both the
-    ## anchor series and the per-cell moments, so the reporting hazard is
-    ## evaluated once per (delay, onset date) cell for the whole stream.
+    ## anchor series and the per-cell moments.
     cdf_table = onset_report_cdf_table(
         hazard_state.logit_h0,
         hazard_state.γ, hazard_state.grid_start, grid_start,
         grid_end
     )
-    anchor_series = onset_report_anchor_series(
-        cdf_table, grid_start,
-        anchor
-    )
+    anchor_series = onset_report_anchor_series(cdf_table, grid_start, anchor)
     asc_state ~ to_submodel(
         ascertainment(anchor_series, grid_start, grid_end; detection_day),
         false
