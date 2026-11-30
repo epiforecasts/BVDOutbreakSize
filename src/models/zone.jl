@@ -1032,9 +1032,12 @@ function zone_share_renewal_kernel(
         )
     end
     days = t0:last_day
-    (; gain, pre, add) = zone_split_inputs(
-        δ_daily, w0, force_pre, patch_ranges, t0
-    )
+    ## Each zone reads its patch's row of the pre-grid force, scaled by its
+    ## initial share; the add input is that force times the gain.
+    patch_of_zone = _zone_patch_of_zone(patch_ranges)
+    pre = w0 .* view(force_pre, patch_of_zone, days)
+    gain = Derived(exp, TimeVarying(PerStratum(transpose(δ_daily))))
+    add = Derived(*, gain, TimeVarying(PerStratum(pre)))
     totals = TimeVarying(PerStratum(view(I_bar, :, days)))
     split = on ?
         Allocate(
@@ -1048,13 +1051,13 @@ function zone_share_renewal_kernel(
         ) :
         Allocate(patch_ranges, totals)
     renewal = Recurrence(g; modifiers = (split,))
-    h0 = zeros(eltype(gain), nz, 1)
+    h0 = zeros(eltype(pre), nz, 1)
     ## `record` as a `Val` lets the return type infer from the argument
     ## types alone, which cuts the call's allocations under Mooncake; the
     ## asserts keep the result typed for the read-out.
     run = renewal(gain; history = h0, add, record = Val((:trace,)))
     T = promote_type(
-        eltype(gain), eltype(pre), eltype(g), eltype(I_bar),
+        eltype(δ_daily), eltype(pre), eltype(g), eltype(I_bar),
         on ? promote_type(
                 eltype(mix.within), eltype(mix.between),
                 eltype(mix.origin_weight), eltype(mix.import_fraction),
