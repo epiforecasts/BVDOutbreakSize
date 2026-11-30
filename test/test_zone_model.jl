@@ -215,6 +215,52 @@ end
     end
 end
 
+@testitem "zone share renewal: imports fall back to the spill" setup = [
+    ZoneSynthetic,
+] begin
+    using BVDOutbreakSize: zone_share_renewal, zone_fixed_terms
+
+    ## With no arrivals into the first patch's zones the import pattern
+    ## there is empty on every day, so its imports follow the spilled
+    ## force. Every patch still takes its import fraction of its total.
+    syn = zone_synthetic()
+    I_bar, g, t0, ranges = syn.I_bar, syn.g, syn.t0, syn.patch_ranges
+    np, n = size(I_bar)
+    nz = last(last(ranges))
+    poz = reduce(
+        vcat, [fill(p, length(zs)) for (p, zs) in enumerate(ranges)]
+    )
+    within, between = zeros(nz, nz), zeros(nz, nz)
+    for a in 1:nz, b in 1:nz
+        a == b && continue
+        if poz[a] == poz[b]
+            within[a, b] = 1.0 + 0.1 * a
+        elseif poz[a] != 1
+            between[a, b] = 0.5 + 0.1 * b
+        end
+    end
+    for zs in ranges, b in zs
+        s = sum(view(within, zs, b))
+        s > 0 && (within[zs, b] ./= s)
+    end
+    mix = (;
+        within, between, origin_weight = fill(1.0, nz),
+        import_fraction = fill(0.2, np, n), patch_of_zone = poz,
+    )
+    fixed = zone_fixed_terms(I_bar, g, syn.f, t0)
+    st = zone_share_renewal(
+        I_bar, g, syn.truth.δ_daily, syn.truth.w0, ranges, t0,
+        fixed.force_pre; mix, ε = fill(0.1, nz)
+    )
+    @test all(>=(0), st.imports)
+    for j in axes(st.imports, 1), (p, zs) in enumerate(ranges)
+
+        t = t0 + j - 1
+        @test sum(st.imports[j, zs]) ≈ 0.2 * I_bar[p, t] rtol = 1.0e-10
+    end
+    @test any(>(0), st.imports[:, first(ranges)])
+end
+
 @testitem "zone operators: matrix forms equal the loops" setup = [
     ZoneSynthetic,
 ] begin

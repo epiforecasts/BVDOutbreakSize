@@ -2021,18 +2021,9 @@ function clinical_stay_survival(
         recover_pmf::AbstractVector, cfr::Real
     )
     L = max(length(death_pmf), length(recover_pmf))
-    T = promote_type(eltype(death_pmf), eltype(recover_pmf), typeof(cfr))
-    S = Vector{T}(undef, L)
-    one_T = one(T)
-    cum = zero(T)
-    @inbounds for d in 1:L
-        pd = d <= length(death_pmf) ? death_pmf[d] : zero(eltype(death_pmf))
-        pr = d <= length(recover_pmf) ? recover_pmf[d] :
-            zero(eltype(recover_pmf))
-        cum += cfr * pd + (one_T - cfr) * pr
-        S[d] = one_T - cum
-    end
-    return S
+    pad(p) = [p; zeros(eltype(p), L - length(p))]
+    departed = cfr .* pad(death_pmf) .+ (1 - cfr) .* pad(recover_pmf)
+    return 1 .- cumsum(departed)
 end
 
 """
