@@ -419,40 +419,14 @@ function patch_infections(
     ## `record` as a `Val` lets the return type infer from the argument
     ## types alone, which under Mooncake halves the call's allocations; the
     ## asserts keep the result typed for the read-out.
+    ## With the history joined, the run starts with the seeds and the
+    ## arrivals are zero over them.
     (; y, trace) = renewal(
         Rt_matrix; history = seeds_matrix, start = L + 1,
-        record = Val((:trace,))
+        record = Val((:trace,)), include_history = true
     )
-    run = convert(Matrix{Tp}, y)::Matrix{Tp}
-    arrivals = convert(Matrix{Tp}, first(trace.modifiers))::Matrix{Tp}
-    return patch_outputs(seeds_matrix, run, arrivals)
-end
-
-"""
-$(TYPEDSIGNATURES)
-
-The outputs of [`patch_infections`](@ref) from the seeds
-`(n_patches × L)`, the run after them and its arrivals
-`(n_patches × (n − L))`: the infections, seeds then run, and the
-importation, zero over the seeds then the arrivals. A plain fill with its
-own reverse rule, in place of two concatenations and a block of zeros.
-"""
-function patch_outputs(
-        seeds::AbstractMatrix, run::AbstractMatrix, arrivals::AbstractMatrix
-    )
-    np, L = size(seeds)
-    m = size(run, 2)
-    T = promote_type(eltype(seeds), eltype(run), eltype(arrivals))
-    infections = Matrix{T}(undef, np, L + m)
-    importation = Matrix{T}(undef, np, L + m)
-    @inbounds for t in 1:L, p in 1:np
-        infections[p, t] = seeds[p, t]
-        importation[p, t] = zero(T)
-    end
-    @inbounds for t in 1:m, p in 1:np
-        infections[p, L + t] = run[p, t]
-        importation[p, L + t] = arrivals[p, t]
-    end
+    infections = convert(Matrix{Tp}, y)::Matrix{Tp}
+    importation = convert(Matrix{Tp}, first(trace.modifiers))::Matrix{Tp}
     return (; infections, importation)
 end
 

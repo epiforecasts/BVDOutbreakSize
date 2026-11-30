@@ -350,44 +350,6 @@ end
 Mooncake.@is_primitive(
     Mooncake.MinimalCtx,
     Tuple{
-        typeof(abscond_thinned), Array{<:Mooncake.IEEEFloat},
-        Mooncake.IEEEFloat,
-    },
-)
-
-## `y[i] = pmf[i] · s^(i−1)` with `s = 1 − κ`. The scalar `κ` has no fdata,
-## so its cotangent goes back as rdata.
-function Mooncake.rrule!!(
-        ::CoDual{typeof(abscond_thinned)},
-        pmf::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        κ::CoDual{<:Mooncake.IEEEFloat}
-    )
-    pp = primal(pmf)
-    κp = primal(κ)
-    p̄ = tangent(pmf)
-    y = abscond_thinned(pp, κp)
-    ȳ = zero(y)
-    function abscond_thinned_pullback!!(::NoRData)
-        s = one(κp) - κp
-        ## `pw` is `s^(i−1)` and `dpw` its derivative in `s`, both carried
-        ## as running products so no power is taken.
-        pw = one(s)
-        dpw = zero(s)
-        s̄ = zero(s)
-        @inbounds for i in eachindex(pp)
-            p̄[i] += ȳ[i] * pw
-            s̄ += ȳ[i] * pp[i] * dpw
-            dpw = dpw * s + pw
-            pw *= s
-        end
-        return NoRData(), NoRData(), oftype(κp, -s̄)
-    end
-    return CoDual(y, ȳ), abscond_thinned_pullback!!
-end
-
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
         typeof(clinical_stay_survival), Array{<:Mooncake.IEEEFloat},
         Array{<:Mooncake.IEEEFloat}, Mooncake.IEEEFloat,
     },
@@ -1168,55 +1130,16 @@ function Mooncake.rrule!!(
     return out, occupancy_outputs_pullback!!
 end
 
-## The patch renewal's outputs: each block of the infections' and the
-## importation's adjoints goes back to the input it was copied from.
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(patch_outputs), Matrix{<:Mooncake.IEEEFloat},
-        Matrix{<:Mooncake.IEEEFloat}, Matrix{<:Mooncake.IEEEFloat},
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(patch_outputs)}, seeds::CoDual, run::CoDual,
-        arrivals::CoDual
-    )
-    sp, rp, ap = primal(seeds), primal(run), primal(arrivals)
-    out = zero_fcodual(patch_outputs(sp, rp, ap))
-    ȳ = tangent(out)
-    function patch_outputs_pullback!!(::NoRData)
-        s̄, r̄, ā = tangent(seeds), tangent(run), tangent(arrivals)
-        np, L = size(sp)
-        @inbounds for t in 1:L, p in 1:np
-            s̄[p, t] += ȳ.infections[p, t]
-        end
-        @inbounds for t in axes(rp, 2), p in 1:np
-            r̄[p, t] += ȳ.infections[p, L + t]
-            ā[p, t] += ȳ.importation[p, L + t]
-        end
-        return NoRData(), NoRData(), NoRData(), NoRData()
-    end
-    return out, patch_outputs_pullback!!
-end
-
 ## The read-out of the health-zone renewal: forces, shares, infections and
-## imports from the zones' infections and the split's trace. Derived, each
-## broadcast it replaces costs tens of times its forward pass.
+## imports from the zones' infections, the recorded pressure and imports.
+## Derived, each broadcast it replaces costs tens of times its forward pass.
 Mooncake.@is_primitive(
     Mooncake.MinimalCtx,
     Tuple{
-        typeof(zone_mixed_outputs), Matrix{<:Mooncake.IEEEFloat},
+        typeof(zone_outputs), Matrix{<:Mooncake.IEEEFloat},
         Matrix{<:Mooncake.IEEEFloat}, Matrix{<:Mooncake.IEEEFloat},
         Matrix{<:Mooncake.IEEEFloat}, Matrix{<:Mooncake.IEEEFloat},
-        Matrix{<:Mooncake.IEEEFloat}, Vector{<:UnitRange}, Integer,
-    }
-)
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(zone_unmixed_outputs), Matrix{<:Mooncake.IEEEFloat},
-        Matrix{<:Mooncake.IEEEFloat}, Matrix{<:Mooncake.IEEEFloat},
-        Matrix{<:Mooncake.IEEEFloat}, Vector{<:UnitRange}, Integer,
+        Vector{<:UnitRange}, Integer,
     }
 )
 
@@ -1232,89 +1155,20 @@ function _zone_forces_from_pullback!(q̄, p̄re, F̄)
 end
 
 ## A share `Iz / max(I_p, ε)` passes `1 / d` to the zone and `−Iz / d²` to
-## the patch total while it is above the floor. An import is the patch's
-## arrivals `a_p I_p` times a weight `x_z / Σ_{z ∈ p} x_z` on the import
-## pattern, or on the spilled force when the pattern sums to zero, so the
-## weight's adjoint `w̄_z` reaches `x_z` as `w̄_z / s − Σ w̄ x / s²`.
+## the patch total while it is above the floor. The forces' adjoint goes
+## back to the recorded pressure and the pre-grid force, and the infections'
+## and imports' adjoints back transposed.
 function Mooncake.rrule!!(
-        ::CoDual{typeof(zone_mixed_outputs)}, Iz::CoDual, tr::CoDual,
-        q::CoDual, pre::CoDual, I_bar::CoDual, import_fraction::CoDual,
-        patch_ranges::CoDual, t0::CoDual
-    )
-    Izp, trp, qp, prep = primal(Iz), primal(tr), primal(q), primal(pre)
-    Ib, ifr, ranges, t0p = primal(I_bar), primal(import_fraction),
-        primal(patch_ranges), primal(t0)
-    out = zero_fcodual(
-        zone_mixed_outputs(Izp, trp, qp, prep, Ib, ifr, ranges, t0p)
-    )
-    ȳ = tangent(out)
-    function zone_mixed_outputs_pullback!!(::NoRData)
-        Īz, t̄r = tangent(Iz), tangent(tr)
-        _zone_forces_from_pullback!(tangent(q), tangent(pre), ȳ.forces)
-        Īb, īfr = tangent(I_bar), tangent(import_fraction)
-        nz, nd = size(Izp)
-        T = eltype(ȳ.shares)
-        floor_ = eps(T)
-        @inbounds for j in 1:nd, (p, zs) in enumerate(ranges)
-            isempty(zs) && continue
-            t = t0p + j - 1
-            Ip = Ib[p, t]
-            d = max(Ip, floor_)
-            a = ifr[p, t]
-            arrivals = a * Ip
-            sv = zero(T)
-            sh = zero(T)
-            for z in zs
-                sv += trp[z, j]
-                sh += trp[nz + z, j]
-            end
-            for z in zs
-                s̄ = ȳ.shares[j, z]
-                Īz[z, j] += s̄ / d
-                Ip > floor_ && (Īb[p, t] -= s̄ * Izp[z, j] / d^2)
-            end
-            off, s, through = sh > floor_ ? (nz, sh, true) :
-                (0, max(sv, floor_), sv > floor_)
-            ā = zero(T)
-            c = zero(T)
-            for z in zs
-                x = trp[off + z, j]
-                m̄ = ȳ.imports[j, z]
-                ā += m̄ * x / s
-                w̄ = m̄ * arrivals
-                t̄r[off + z, j] += w̄ / s
-                c += w̄ * x
-            end
-            if through
-                c /= s^2
-                for z in zs
-                    t̄r[off + z, j] -= c
-                end
-            end
-            īfr[p, t] += ā * Ip
-            Īb[p, t] += ā * a
-        end
-        @inbounds for z in 1:nz, j in 1:nd
-            Īz[z, j] += ȳ.infections[j, z]
-        end
-        return ntuple(_ -> NoRData(), 9)
-    end
-    return out, zone_mixed_outputs_pullback!!
-end
-
-## A share `Iz / max(I_p, ε)` passes `1 / d` to the zone and `−Iz / d²` to
-## the patch total while it is above the floor, as with mixing. The forces'
-## adjoint goes back to the recorded pressure and the pre-grid force.
-function Mooncake.rrule!!(
-        ::CoDual{typeof(zone_unmixed_outputs)}, Iz::CoDual, q::CoDual,
-        pre::CoDual, I_bar::CoDual, patch_ranges::CoDual, t0::CoDual
+        ::CoDual{typeof(zone_outputs)}, Iz::CoDual, q::CoDual,
+        pre::CoDual, I_bar::CoDual, imports::CoDual, patch_ranges::CoDual,
+        t0::CoDual
     )
     Izp, qp, prep, Ib = primal(Iz), primal(q), primal(pre), primal(I_bar)
-    ranges, t0p = primal(patch_ranges), primal(t0)
-    out = zero_fcodual(zone_unmixed_outputs(Izp, qp, prep, Ib, ranges, t0p))
+    imp, ranges, t0p = primal(imports), primal(patch_ranges), primal(t0)
+    out = zero_fcodual(zone_outputs(Izp, qp, prep, Ib, imp, ranges, t0p))
     ȳ = tangent(out)
-    function zone_unmixed_outputs_pullback!!(::NoRData)
-        Īz, Īb = tangent(Iz), tangent(I_bar)
+    function zone_outputs_pullback!!(::NoRData)
+        Īz, Īb, īmp = tangent(Iz), tangent(I_bar), tangent(imports)
         nz, nd = size(Izp)
         T = eltype(ȳ.shares)
         floor_ = eps(T)
@@ -1330,11 +1184,12 @@ function Mooncake.rrule!!(
         end
         @inbounds for z in 1:nz, j in 1:nd
             Īz[z, j] += ȳ.infections[j, z]
+            īmp[z, j] += ȳ.imports[j, z]
         end
         _zone_forces_from_pullback!(tangent(q), tangent(pre), ȳ.forces)
-        return ntuple(_ -> NoRData(), 7)
+        return ntuple(_ -> NoRData(), 8)
     end
-    return out, zone_unmixed_outputs_pullback!!
+    return out, zone_outputs_pullback!!
 end
 
 Mooncake.@is_primitive(

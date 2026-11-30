@@ -1793,9 +1793,13 @@ schedule, since a background admission is never confirmed and so is at risk
 throughout. True-case schedules take [`abscond_thinned_flow`](@ref) instead.
 """
 function abscond_thinned(pmf::AbstractVector, κ::Real)
-    T = promote_type(eltype(pmf), typeof(κ))
-    surv = one(T) - κ
-    return T[pmf[i] * surv^(i - 1) for i in eachindex(pmf)]
+    return vec(kernel_weights(_abscond_thinned_kernel(pmf, κ), 1))
+end
+
+## The thinned schedule of [`abscond_thinned`](@ref) as a kernel, the PMF
+## times the survival against a constant abscond hazard from lag 1.
+function _abscond_thinned_kernel(pmf::AbstractVector, κ::Real)
+    return TimeVarying(pmf * Survival(κ; from = 1), Primary())
 end
 
 """
@@ -2699,10 +2703,9 @@ in-care fraction and the daily series for forecasting and replication.
         (one(CFR_iso) - CFR_iso) .* A_bvd, recovery_los_state.pmf,
         κ, conf_hazard
     )
-    ruleout_daily = convolve_delay(
-        A_bg,
-        abscond_thinned(ruleout_los_state.pmf, κ)
-    )
+    ruleout_daily = Convolution(
+        _abscond_thinned_kernel(ruleout_los_state.pmf, κ)
+    )(A_bg)
     ## Still-in-a-bed survival for the two-clock confirmed sub-stock below.
     ## `two_clock_confirmed` takes one schedule for every cohort, so it cannot
     ## carry the admission-day-dependent abscond survival the flows above use.

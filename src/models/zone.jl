@@ -1043,7 +1043,8 @@ function zone_share_renewal_kernel(
                 TimeVarying(PerStratum(view(mix.import_fraction, :, days))),
                 mix.between .* permutedims(mix.origin_weight),
             ),
-            spill = Redistribute(mix.within, ε)
+            spill = Redistribute(mix.within, ε),
+            trace_imports = Val(true)
         ) :
         Allocate(patch_ranges, totals)
     renewal = Recurrence(g; modifiers = (split,))
@@ -1063,11 +1064,12 @@ function zone_share_renewal_kernel(
     Iz = convert(Matrix{T}, run.y)::Matrix{T}
     ## The recurrence's own pressure is the zones' force from the grid.
     q = convert(Matrix{T}, run.trace.pressure)::Matrix{T}
-    on || return zone_unmixed_outputs(Iz, q, pre, I_bar, patch_ranges, t0)
-    tr = convert(Matrix{T}, first(run.trace.modifiers))::Matrix{T}
-    return zone_mixed_outputs(
-        Iz, tr, q, pre, I_bar, mix.import_fraction, patch_ranges, t0
-    )
+    ## The split records the imports it places in each zone; without
+    ## mixing there are none.
+    imports = on ?
+        convert(Matrix{T}, first(run.trace.modifiers).imports)::Matrix{T} :
+        zeros(T, nz, nd)
+    return zone_outputs(Iz, q, pre, I_bar, imports, patch_ranges, t0)
 end
 
 """
@@ -1078,7 +1080,7 @@ The inputs of the zone split in [`zone_share_renewal`](@ref), each
 `exp(δ_daily)`, each zone's force from before the grid (its initial share
 `w0` times its patch's row of `force_pre`) and their product, the split's
 additive input. A plain loop with its own reverse rule, as
-[`zone_mixed_outputs`](@ref) is.
+[`zone_outputs`](@ref) is.
 """
 function zone_split_inputs(
         δ_daily::AbstractMatrix, w0::AbstractVector,
@@ -1116,73 +1118,24 @@ end
 """
 $(TYPEDSIGNATURES)
 
-The outputs of [`zone_share_renewal`](@ref) with mixing, each
-`(n_days × n_zones)`, from the zones' infections `Iz` `(n_zones × n_days)`,
-the split's recorded trace `tr` (the spilled forces in its first `n_zones`
-rows and the import pattern after them) and the recurrence's recorded
-pressure `q`, which with the force from before the grid `pre` is each
-zone's force.
-A zone's share is its infections over its patch's, and its imports are its
-patch's arrivals split by the import pattern. A patch whose pattern sums to
-zero, with no infected zones elsewhere to send to it, splits its arrivals
-by its own spilled force. Plain loops with their own reverse rule, which
-replace broadcasts whose derived rules cost far more than their forward
-pass.
+The outputs of [`zone_share_renewal`](@ref), each `(n_days × n_zones)`,
+from the zones' infections `Iz`, the recurrence's recorded pressure `q`,
+the force from before the grid `pre` and the imports the split placed,
+each `(n_zones × n_days)`.
+A zone's share is its infections over its patch's, and its force is `pre`
+plus `q`. A plain loop with its own reverse rule, which replaces
+broadcasts and transposes whose derived rules cost far more than their
+forward pass.
 """
-function zone_mixed_outputs(
-        Iz::AbstractMatrix, tr::AbstractMatrix, q::AbstractMatrix,
-        pre::AbstractMatrix, I_bar::AbstractMatrix,
-        import_fraction::AbstractMatrix,
+function zone_outputs(
+        Iz::AbstractMatrix, q::AbstractMatrix, pre::AbstractMatrix,
+        I_bar::AbstractMatrix, imports::AbstractMatrix,
         patch_ranges::AbstractVector{<:UnitRange}, t0::Integer
     )
     nz, nd = size(Iz)
     T = promote_type(
-        eltype(Iz), eltype(tr), eltype(q), eltype(pre), eltype(I_bar),
-        eltype(import_fraction)
+        eltype(Iz), eltype(q), eltype(pre), eltype(I_bar), eltype(imports)
     )
-    forces = _zone_forces_from(q, pre, T)
-    shares = zeros(T, nd, nz)
-    imports = zeros(T, nd, nz)
-    floor_ = eps(T)
-    @inbounds for j in 1:nd, (p, zs) in enumerate(patch_ranges)
-        isempty(zs) && continue
-        t = t0 + j - 1
-        Ip = I_bar[p, t]
-        d = max(Ip, floor_)
-        arrivals = import_fraction[p, t] * Ip
-        sv = zero(T)
-        sh = zero(T)
-        for z in zs
-            sv += tr[z, j]
-            sh += tr[nz + z, j]
-        end
-        for z in zs
-            shares[j, z] = Iz[z, j] / d
-            w = sh > floor_ ? tr[nz + z, j] / sh :
-                tr[z, j] / max(sv, floor_)
-            imports[j, z] = arrivals * w
-        end
-    end
-    return (;
-        shares, forces, infections = Matrix{T}(permutedims(Iz)), imports,
-    )
-end
-
-"""
-$(TYPEDSIGNATURES)
-
-The outputs of [`zone_share_renewal`](@ref) without mixing, as
-[`zone_mixed_outputs`](@ref) gives them with it. The split hands each
-patch's infections to its zones whole, so a zone's share is its infections
-over its patch's, and the imports are zero.
-"""
-function zone_unmixed_outputs(
-        Iz::AbstractMatrix, q::AbstractMatrix, pre::AbstractMatrix,
-        I_bar::AbstractMatrix, patch_ranges::AbstractVector{<:UnitRange},
-        t0::Integer
-    )
-    nz, nd = size(Iz)
-    T = promote_type(eltype(Iz), eltype(q), eltype(pre), eltype(I_bar))
     forces = _zone_forces_from(q, pre, T)
     shares = zeros(T, nd, nz)
     floor_ = eps(T)
@@ -1194,7 +1147,7 @@ function zone_unmixed_outputs(
     end
     return (;
         shares, forces, infections = Matrix{T}(permutedims(Iz)),
-        imports = zeros(T, nd, nz),
+        imports = Matrix{T}(permutedims(imports)),
     )
 end
 
