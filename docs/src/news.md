@@ -3,6 +3,19 @@
 Release notes for BVDOutbreakSize.
 Major versions of the report are kept as [GitHub Releases](https://github.com/epiforecasts/BVDOutbreakSize/releases); each push to `main` also republishes the rendered analysis and the `output/` artifacts.
 
+## v4.0.0
+
+Changes since v3.3.0.
+
+A major version: the recurrences and convolutions run on ComposableRecurrences.jl.
+
+### Infrastructure
+
+- Every recurrence, convolution, computed delay kernel and binned running total runs on [ComposableRecurrences.jl](https://github.com/EpiAware/ComposableRecurrences.jl), pinned by commit in `Project.toml` (#1152).
+  The hand-written kernels and their Mooncake rules are removed.
+  Values and gradients match v3.3.0 to round-off, so fitted values change only by sampling noise.
+  A zero-weight lag now gives `NaN` for an `Inf` input, as IEEE arithmetic does.
+
 ## v3.3.0
 
 Changes since v3.2.0.
