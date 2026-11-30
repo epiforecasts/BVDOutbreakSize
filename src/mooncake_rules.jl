@@ -347,53 +347,6 @@ function Mooncake.rrule!!(
     return CoDual(pmf, ȳ), discretise_censored_pullback!!
 end
 
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(clinical_stay_survival), Array{<:Mooncake.IEEEFloat},
-        Array{<:Mooncake.IEEEFloat}, Mooncake.IEEEFloat,
-    },
-)
-
-function Mooncake.rrule!!(
-        ::CoDual{typeof(clinical_stay_survival)},
-        death_pmf::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        recover_pmf::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        cfr::CoDual{<:Mooncake.IEEEFloat}
-    )
-    dp = primal(death_pmf)
-    rp = primal(recover_pmf)
-    c = primal(cfr)
-    d̄ = tangent(death_pmf)
-    r̄ = tangent(recover_pmf)
-    S = clinical_stay_survival(dp, rp, c)
-    S̄ = zero(S)
-    function clinical_stay_survival_pullback!!(::NoRData)
-        ## `S[d] = 1 − Σ_{i ≤ d} (c · dp[i] + (1 − c) · rp[i])`, so entry
-        ## `i` of either PMF feeds every survival weight at or above `i`:
-        ## its adjoint is the reverse cumulative sum of `S̄`, scaled by its
-        ## mixture weight.
-        run = zero(eltype(S̄))
-        c̄ = zero(eltype(S̄))
-        @inbounds for i in length(S̄):-1:1
-            run += S̄[i]
-            pd = zero(eltype(dp))
-            pr = zero(eltype(rp))
-            if i <= length(dp)
-                pd = dp[i]
-                d̄[i] -= c * run
-            end
-            if i <= length(rp)
-                pr = rp[i]
-                r̄[i] -= (one(c) - c) * run
-            end
-            c̄ -= run * (pd - pr)
-        end
-        return NoRData(), NoRData(), NoRData(), convert(typeof(c), c̄)
-    end
-    return CoDual(S, S̄), clinical_stay_survival_pullback!!
-end
-
 
 Mooncake.@is_primitive(
     Mooncake.MinimalCtx,

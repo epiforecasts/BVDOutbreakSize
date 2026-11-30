@@ -21,7 +21,7 @@
     using Distributions: _logpdf
     using BVDOutbreakSize: convolve_delay, convolve_pmf, interpolate_knots,
         knot_days, renewal_infections, patch_infections, NegBinomialVector,
-        abscond_thinned_flows, two_clock_confirmed,
+        abscond_thinned, abscond_thinned_flows, two_clock_confirmed,
         clinical_stay_survival, accumulate_occupancy, incare_census,
         onset_report_cdf_table, onset_report_anchor_series,
         onset_report_moments, StudentTVector,
@@ -178,14 +178,15 @@
     end
 
     ## The kernels ComposableRecurrences builds, whose rules come from the
-    ## package rather than from `src/mooncake_rules.jl`. Their cases are
-    ## derived rather than primitive, and the speed item leaves them out.
+    ## package rather than from `src/mooncake_rules.jl`, and the small
+    ## schedules derived around them. Their cases are derived rather than
+    ## primitive, and the speed item leaves them out.
     const PACKAGE_KERNELS = (
         convolve_delay, convolve_pmf, renewal_infections, patch_infections,
-        abscond_thinned_flows, two_clock_confirmed, accumulate_occupancy,
-        onset_report_cdf_table, onset_report_anchor_series,
-        zone_share_renewal_kernel, zone_pre_convolution, bin_row_increments,
-        zone_window_reports,
+        abscond_thinned, clinical_stay_survival, abscond_thinned_flows,
+        two_clock_confirmed, accumulate_occupancy, onset_report_cdf_table,
+        onset_report_anchor_series, zone_share_renewal_kernel,
+        zone_pre_convolution, bin_row_increments, zone_window_reports,
     )
 
     ## Every native rule with the argument types its call sites pass: float
@@ -402,6 +403,10 @@
             rand(rng, 0:120, 220);
             perf = true
         )
+
+        add!("κ = 0.07", abscond_thinned, pmf(rng, 15), 0.07)
+        add!("κ = 0", abscond_thinned, pmf(rng, 15), 0.0)
+        add!("L = 45", abscond_thinned, pmf(rng, 45), 0.05; perf = true)
 
         ## Leading zero admissions. The first two cases swap which schedule
         ## is longer. In the third the first schedule is longer than the
