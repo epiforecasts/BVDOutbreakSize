@@ -7,7 +7,7 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 Changes since v3.3.0.
 
-A major version: the recurrences and convolutions run on ComposableRecurrences.jl.
+A major version: the recurrences and convolutions run on ComposableRecurrences.jl, and the data run to SitRep 197.
 
 ### Infrastructure
 
@@ -15,6 +15,12 @@ A major version: the recurrences and convolutions run on ComposableRecurrences.j
   The hand-written kernels and their Mooncake rules are removed.
   Values and gradients match v3.3.0 to round-off, so fitted values change only by sampling noise.
   A zero-weight lag now gives `NaN` for an `Inf` input, as IEEE arithmetic does.
+
+### Data
+
+- The model cut-off advances from SitRep 194 (24 November) to SitRep 197 (27 November) (#1281).
+  SitReps 195 to 197 print no symptom-onset figure (#1262).
+  Fitted values change with the new data.
 
 ## v3.3.0
 
