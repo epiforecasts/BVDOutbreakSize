@@ -1850,7 +1850,8 @@ function abscond_thinned_flows(
     ## day late, its first day also covering day 1, and holds its last day
     ## past the grid. The two stay schedules may differ in length, and each
     ## flow is one stratum.
-    late = TimeVarying(Pair.([1; 3:(n + 1)], conf_hazard))
+    days = 1:n
+    late = TimeVarying(Pair.(days .+ (days .> 1), conf_hazard))
     unconf = Survival(late; from = 1)
     kernel = PerStratum([pmf1, pmf2]) * Survival(κ * unconf; from = 1)
     return Convolution(TimeVarying(kernel, Primary()))((adm1, adm2))
@@ -3359,8 +3360,9 @@ function onset_report_cdf_table(
     ## change points from the first day read, holding the last.
     off = Int(u_lo) - Int(grid_start)
     first_day = clamp(1 + off, 1, ng)
+    days = first_day:ng
     γk = TimeVarying(
-        Pair.([1; ((first_day + 1):ng) .- off], γ[first_day:ng])
+        Pair.(ifelse.(days .== first_day, 1, days .- off), γ[days])
     )
     hazard = Derived(_logistic_sum, logit_h0, γk)
     return kernel_weights(TimeVarying(1 - Survival(hazard), Primary()), nu)
