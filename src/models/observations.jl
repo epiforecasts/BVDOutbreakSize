@@ -1847,11 +1847,10 @@ function abscond_thinned_flows(
     ## probability `Π_{i ≤ j} (1 - h[u + i - 1])`, the hazard read a day
     ## late, and has not absconded at lag `d` with probability
     ## `Π_{j ≤ d} (1 - κ unconf_j)`. The hazard, as change points, starts a
-    ## day late and holds its last day past the grid. The two stay schedules
-    ## may differ in length, and each flow is one stratum.
-    late = TimeVarying(
-        Pair.([1; 2:(n + 1)], vcat(conf_hazard[1:1], conf_hazard))
-    )
+    ## day late, its first day also covering day 1, and holds its last day
+    ## past the grid. The two stay schedules may differ in length, and each
+    ## flow is one stratum.
+    late = TimeVarying(Pair.([1; 3:(n + 1)], conf_hazard))
     unconf = Survival(late; from = 1)
     kernel = PerStratum([pmf1, pmf2]) * Survival(κ * unconf; from = 1)
     return Convolution(TimeVarying(kernel, Primary()))((adm1, adm2))
