@@ -22,6 +22,12 @@ A major version: the recurrences and convolutions run on ComposableRecurrences.j
   SitReps 195 to 197 print no symptom-onset figure (#1262).
   Fitted values change with the new data.
 
+### Fixed
+
+- The national reproduction-number plots and trajectories show the effective reproduction number, read off the infections summed over the provinces as the latest reproduction number is (#1283).
+  They had drawn the national walk times the national susceptible fraction, the unweighted centre of the provinces' reproduction numbers, which sat below the reported value.
+  The province page's grey national band and the national rows of `province_timeseries.csv` change with it.
+
 ## v3.3.0
 
 Changes since v3.2.0.

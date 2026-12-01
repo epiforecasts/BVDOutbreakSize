@@ -2281,7 +2281,7 @@ end
 """
 Reconstruct each posterior draw's daily reproduction-number trajectory
 `Rt` from the sampled weekly random-walk parameters, returning a
-`ndraws × n` matrix masked to each draw's established window (`missing`
+`ndraws × n` matrix masked to the established window (`missing`
 before `rt_start`). The saved chain stores only the cut-off `R_T`, so each
 draw's daily `Rt` is rebuilt by mirroring [`rt_walk_model`](@ref): weekly
 knots ([`knot_days`](@ref)) from `rt_walk_start` at `rt_state.log_R0` and
@@ -2292,15 +2292,31 @@ ramp ([`sigmoid_ramp`](@ref)) centred at the outbreak-response
 `breakpoint`.
 Each day is then scaled by the draw's susceptible fraction at the end of
 the day before, the chain's `susceptible_fraction`, so the trajectory is
-net of depletion ([`adjusted_rt`](@ref)). A chain without that series is
-returned unscaled.
+the effective reproduction number, depletion included ([`adjusted_rt`](@ref)).
+A chain without that series is returned unscaled.
+
+A chain from the patch model carries `infections_patch`. Its walk is the
+unweighted centre of the patches' reproduction numbers, not the national
+effective reproduction number, so each day is instead read off the summed
+infections as `R_T` is at the cut-off ([`implied_national_Rt_at`](@ref)),
+
+```math
+R_t = \\frac{I_t}{\\sum_{s \\ge 1} I_{t-s} g_s}, \\qquad I_t = \\sum_p I_{p,t},
+```
+
+with `g` the draw's generation interval of length `gi_nmax`, the model's
+default. Day `n` then equals the chain's `R_T` exactly. The walk keywords
+`breakpoint`, `rt_walk_start`, `week` and `ramp` are unused on this path.
 Shared by [`plot_rt`](@ref) and [`plot_rt_streams`](@ref).
 """
 function reconstruct_rt(
         chn; n::Integer, breakpoint::Real,
         rt_start::Integer = 1, rt_walk_start::Integer = rt_start,
-        week::Integer = 7, ramp::Real = RT_INTERVENTION_RAMP
+        week::Integer = 7, ramp::Real = RT_INTERVENTION_RAMP,
+        gi_nmax::Integer = ZONE_GI_NMAX
     )
+    _has_key(chn, :infections_patch) &&
+        return _reconstruct_rt_effective(chn; n, rt_start, gi_nmax)
     rt = _reconstruct_rt_walk(
         chn; n, breakpoint, rt_start, rt_walk_start, week, ramp
     )
@@ -2308,6 +2324,28 @@ function reconstruct_rt(
     fractions = _draw_vectors(chn, :susceptible_fraction)
     for i in axes(rt, 1)
         _deplete_rt!(view(rt, i, :), fractions[i])
+    end
+    return rt
+end
+
+## The national effective reproduction number of a patch chain on each day
+## from `rt_start`, read off the infections summed over the patches.
+function _reconstruct_rt_effective(
+        chn; n::Integer, rt_start::Integer, gi_nmax::Integer
+    )
+    np = length(first(_draw_vectors(chn, :infections_patch))) ÷ n
+    daily = _patch_daily(chn, :infections_patch, np, n)
+    gi_mean = _draws(chn, Symbol("gi_state.gi_mean"))
+    gi_sd = _draws(chn, Symbol("gi_state.gi_sd"))
+    gi = generation_interval_model(gi_nmax)
+    rt = Matrix{Union{Missing, Float64}}(missing, length(gi_mean), n)
+    start = clamp(rt_start, 1, n)
+    for i in eachindex(gi_mean)
+        total = sum(daily[p][i] for p in 1:np)
+        g = returned(gi, (; gi_mean = gi_mean[i], gi_sd = gi_sd[i])).g
+        for d in start:n
+            rt[i, d] = implied_national_Rt_at(total, g, d)
+        end
     end
     return rt
 end
@@ -2853,8 +2891,8 @@ masked to the draw's established window as [`reconstruct_rt`](@ref)
 masks the national trajectory.
 
 The chain stores the provincial `Rt` only at the cut-off (`R_T_patch`), so
-the trajectory is rebuilt by mirroring the model: the central trend from
-[`reconstruct_rt`](@ref), times `exp(δ_p(t))` with `δ_p` the sum-to-zero
+the trajectory is rebuilt by mirroring the model: the central trend `μ`,
+the national walk before depletion, times `exp(δ_p(t))` with `δ_p` the sum-to-zero
 deviation interpolated from the weekly knots the chain carries as
 `delta_knots` ([`interpolate_knots`](@ref)). `delta_knots` is the
 `(n_patches × n_knots)` deviation matrix flattened column-major.
@@ -2865,8 +2903,8 @@ susceptible fraction the day before (the chain's
 `susceptible_fraction_patch`), it is what `R_T_patch` reports. A chain
 without that series is returned unscaled.
 The national reproduction number is not `μ` but the value implied by the
-summed infections, which is why [`plot_rt_patches`](@ref) draws it from the
-chain's own national trajectory rather than from these.
+summed infections, which [`reconstruct_rt`](@ref) returns for a patch chain
+and [`plot_rt_patches`](@ref) draws as its grey band.
 
 A chain carrying no usable deviations is an error here rather than a silent
 national trajectory repeated per panel.
@@ -2937,11 +2975,10 @@ y-axis so the provinces are compared rather than each rescaled to its own
 range. The intervention breakpoint (dashed), one ramp time scale after it
 (dotted) and the cut-off are marked as in [`plot_rt`](@ref).
 
-The grey reference is the central trend the provinces pool toward, net of
-depletion, rather than any one province. A panel tracking the grey band says
-that province moves with the trend. Separation between panels is
-the spatial signal, and `region_drift_sd`, the sd of each province's
-weekly deviation innovation, measures it.
+The grey reference is the national effective reproduction number, read off
+the infections summed over the provinces, rather than any one province.
+Separation between panels is the spatial signal, and `region_drift_sd`, the
+sd of each province's weekly deviation innovation, measures it.
 """
 function plot_rt_patches(
         chn; n::Integer, breakpoint::Real,
