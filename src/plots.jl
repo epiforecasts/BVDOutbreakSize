@@ -2895,8 +2895,8 @@ masked to the draw's established window as [`reconstruct_rt`](@ref)
 masks the national trajectory.
 
 The chain stores the provincial `Rt` only at the cut-off (`R_T_patch`), so
-the trajectory is rebuilt by mirroring the model: the central trend from
-[`reconstruct_rt`](@ref), times `exp(δ_p(t))` with `δ_p` the sum-to-zero
+the trajectory is rebuilt by mirroring the model: the central trend `μ`,
+the national walk before depletion, times `exp(δ_p(t))` with `δ_p` the sum-to-zero
 deviation interpolated from the weekly knots the chain carries as
 `delta_knots` ([`interpolate_knots`](@ref)). `delta_knots` is the
 `(n_patches × n_knots)` deviation matrix flattened column-major.
@@ -2907,8 +2907,8 @@ susceptible fraction the day before (the chain's
 `susceptible_fraction_patch`), it is what `R_T_patch` reports. A chain
 without that series is returned unscaled.
 The national reproduction number is not `μ` but the value implied by the
-summed infections, which is why [`plot_rt_patches`](@ref) draws it from the
-chain's own national trajectory rather than from these.
+summed infections, which [`reconstruct_rt`](@ref) returns for a patch chain
+and [`plot_rt_patches`](@ref) draws as its grey band.
 
 A chain carrying no usable deviations is an error here rather than a silent
 national trajectory repeated per panel.
