@@ -255,6 +255,23 @@ end
     @test all(isfinite, implied_national_Rt([0.0, 0.0, 3.0, 4.0], [0.5, 0.5]))
 end
 
+@testitem "implied_national_Rt_at: equals the trajectory form on each day" begin
+    using BVDOutbreakSize: implied_national_Rt, implied_national_Rt_at
+    using Random: Xoshiro
+
+    rng = Xoshiro(1285)
+    ## A kernel longer than the early days and a zero day mid-series, so
+    ## the truncated sums and the zero-force convention are both exercised.
+    I = vcat(rand(rng, 20) .* 50, 0.0, rand(rng, 30) .* 80)
+    g = rand(rng, 12)
+    g ./= sum(g)
+    path = implied_national_Rt(I, g)
+    @test length(path) == length(I)
+    for t in eachindex(I)
+        @test implied_national_Rt_at(I, g, t) ≈ path[t] rtol = 1.0e-12
+    end
+end
+
 @testitem "patch_rt_model: deviations sum to zero, no privileged patch" begin
     using BVDOutbreakSize: patch_rt_model
     using Random: seed!

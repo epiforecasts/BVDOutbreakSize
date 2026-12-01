@@ -920,10 +920,9 @@ _patch_adjusted_rt(state, fr, p, days) = adjusted_rt(
 )
 
 ## The implied national reproduction number on each forecast day. A function
-## rather than a comprehension in the model body, which would capture
+## rather than an expression in the model body, which would capture
 ## model-scope locals and box them.
-_implied_rt_path(infections, g, days) =
-    [implied_national_Rt_at(infections, g, t) for t in days]
+_implied_rt_path(infections, g, days) = implied_national_Rt(infections, g)[days]
 
 """
 Modelled per-province confirmed-death increments, binned to the vintages
