@@ -938,4 +938,12 @@ end
     adm = manifest["province_admissions_history"]["nord_kivu"]
     @test !("2026-10-25" in string.(adm["dates"]))
     @test !("2026-11-11" in string.(adm["dates"]))
+    ## STALE and MISPRINTED hold these censuses out of the occupancy block:
+    ## SitRep 192 Ituri and SitRep 195 Sud-Ubangi (MISPRINTED), SitRep 197
+    ## Sud-Ubangi (STALE) and SitRep 197 Haut-Uélé (MISPRINTED).
+    occ = manifest["province_isolation_history"]
+    @test !("2026-11-22" in string.(occ["ituri"]["dates"]))
+    @test !("2026-11-25" in string.(occ["sud_ubangi"]["dates"]))
+    @test !("2026-11-27" in string.(occ["sud_ubangi"]["dates"]))
+    @test !("2026-11-27" in string.(occ["haut_uele"]["dates"]))
 end

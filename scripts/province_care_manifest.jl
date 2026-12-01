@@ -113,6 +113,9 @@ const STALE = Dict(
     ## 46 suspects, 43 %, 51 % and 34 %) while its admissions and sorties
     ## change (13 and 7 against 7 and 2), which 80 + 13 - 7 does not close.
     (192, "haut_uele") => "SitRep 191's census repeated with new flows",
+    ## Sud-Ubangi's census sentence repeats SitRep 196's word for word (6
+    ## suspects, 2 a Zongo et 4 a Mbaya) with no flows printed on either.
+    (197, "sud_ubangi") => "word-for-word repeat of SitRep 196's census",
 )
 const MISPRINTED = Dict(
     (164, "nord_kivu", :admissions_24h) =>
@@ -130,6 +133,12 @@ const MISPRINTED = Dict(
     ## which SitRep 192's 68 (7 admissions, 74 sorties, also 32 %) cannot close.
     (192, "ituri", :patients_isolated) =>
         "68 at 32 % cannot close SitRep 193's opening census of 347 at the same 32 %",
+    ## Sud-Ubangi prints '4 cas suspects ... (2 a Zongo et 4 a Mbaya)'.
+    (195, "sud_ubangi", :patients_isolated) =>
+        "4 against its own split of 2 + 4",
+    ## Haut-Uélé opens from SitRep 196's 75 with 5 admissions and 3 sorties.
+    (197, "haut_uele", :patients_isolated) =>
+        "132 cannot follow from SitRep 196's 75 with 5 admissions and 3 sorties (77)",
 )
 const ORDER = [
     "ituri", "nord_kivu", "sud_kivu", "haut_uele", "tshopo", "bas_uele",
