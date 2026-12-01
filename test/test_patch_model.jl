@@ -825,6 +825,7 @@ end
     :slow,
 ] setup = [PatchJointChain] begin
     using BVDOutbreakSize: ZONE_GI_NMAX
+    using Turing.DynamicPPL: returned
     chn = patch_chain
     rt_start = clamp(
         obs.n - round(Int, obs.tmrca_days) + RENEWAL_START_LEAD,
