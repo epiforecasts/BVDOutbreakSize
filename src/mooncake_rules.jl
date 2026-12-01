@@ -347,91 +347,6 @@ function Mooncake.rrule!!(
     return CoDual(pmf, ȳ), discretise_censored_pullback!!
 end
 
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(abscond_thinned), Array{<:Mooncake.IEEEFloat},
-        Mooncake.IEEEFloat,
-    },
-)
-
-## `y[i] = pmf[i] · s^(i−1)` with `s = 1 − κ`. The scalar `κ` has no fdata,
-## so its cotangent goes back as rdata.
-function Mooncake.rrule!!(
-        ::CoDual{typeof(abscond_thinned)},
-        pmf::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        κ::CoDual{<:Mooncake.IEEEFloat}
-    )
-    pp = primal(pmf)
-    κp = primal(κ)
-    p̄ = tangent(pmf)
-    y = abscond_thinned(pp, κp)
-    ȳ = zero(y)
-    function abscond_thinned_pullback!!(::NoRData)
-        s = one(κp) - κp
-        ## `pw` is `s^(i−1)` and `dpw` its derivative in `s`, both carried
-        ## as running products so no power is taken.
-        pw = one(s)
-        dpw = zero(s)
-        s̄ = zero(s)
-        @inbounds for i in eachindex(pp)
-            p̄[i] += ȳ[i] * pw
-            s̄ += ȳ[i] * pp[i] * dpw
-            dpw = dpw * s + pw
-            pw *= s
-        end
-        return NoRData(), NoRData(), oftype(κp, -s̄)
-    end
-    return CoDual(y, ȳ), abscond_thinned_pullback!!
-end
-
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(clinical_stay_survival), Array{<:Mooncake.IEEEFloat},
-        Array{<:Mooncake.IEEEFloat}, Mooncake.IEEEFloat,
-    },
-)
-
-function Mooncake.rrule!!(
-        ::CoDual{typeof(clinical_stay_survival)},
-        death_pmf::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        recover_pmf::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        cfr::CoDual{<:Mooncake.IEEEFloat}
-    )
-    dp = primal(death_pmf)
-    rp = primal(recover_pmf)
-    c = primal(cfr)
-    d̄ = tangent(death_pmf)
-    r̄ = tangent(recover_pmf)
-    S = clinical_stay_survival(dp, rp, c)
-    S̄ = zero(S)
-    function clinical_stay_survival_pullback!!(::NoRData)
-        ## `S[d] = 1 − Σ_{i ≤ d} (c · dp[i] + (1 − c) · rp[i])`, so entry
-        ## `i` of either PMF feeds every survival weight at or above `i`:
-        ## its adjoint is the reverse cumulative sum of `S̄`, scaled by its
-        ## mixture weight.
-        run = zero(eltype(S̄))
-        c̄ = zero(eltype(S̄))
-        @inbounds for i in length(S̄):-1:1
-            run += S̄[i]
-            pd = zero(eltype(dp))
-            pr = zero(eltype(rp))
-            if i <= length(dp)
-                pd = dp[i]
-                d̄[i] -= c * run
-            end
-            if i <= length(rp)
-                pr = rp[i]
-                r̄[i] -= (one(c) - c) * run
-            end
-            c̄ -= run * (pd - pr)
-        end
-        return NoRData(), NoRData(), NoRData(), convert(typeof(c), c̄)
-    end
-    return CoDual(S, S̄), clinical_stay_survival_pullback!!
-end
-
 
 Mooncake.@is_primitive(
     Mooncake.MinimalCtx,
@@ -1066,69 +981,6 @@ function Mooncake.rrule!!(
     return out, zone_import_fraction_pullback!!
 end
 
-## The anchor differences: each `Δa[i]` passes `+1` to the day it reads
-## first and `−1` to the day after, clamped to the series' last day.
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(anchor_differences), Vector{<:Mooncake.IEEEFloat}, Integer,
-        Integer,
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(anchor_differences)}, a::CoDual, u_lo::CoDual,
-        m::CoDual
-    )
-    ap, lo, mp = primal(a), primal(u_lo), primal(m)
-    out = zero_fcodual(anchor_differences(ap, lo, mp))
-    ȳ = tangent(out)
-    function anchor_differences_pullback!!(::NoRData)
-        ā = tangent(a)
-        na = length(ap)
-        @inbounds for i in 1:mp
-            ā[min(lo + i - 1, na)] += ȳ[i]
-            ā[min(lo + i, na)] -= ȳ[i]
-        end
-        return ntuple(_ -> NoRData(), 4)
-    end
-    return out, anchor_differences_pullback!!
-end
-
-## `out[k] = (r_k + c_k a_{k+D}) / safe_rate(c_k)` with `c_k` the last CDF
-## value of column `k`: `r̄_k = ō_k / d`, the anchor gets `ō_k c_k / d`, and
-## `c_k` gets `ō_k a / d` less `ō_k out_k / d` where the floor passes it.
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(anchor_finish), Vector{<:Mooncake.IEEEFloat},
-        Matrix{<:Mooncake.IEEEFloat}, Vector{<:Mooncake.IEEEFloat}, Integer,
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(anchor_finish)}, reads::CoDual, cdf_table::CoDual,
-        a::CoDual, u_lo::CoDual
-    )
-    rp, cp, ap, lo = primal(reads), primal(cdf_table), primal(a), primal(u_lo)
-    y = anchor_finish(rp, cp, ap, lo)
-    out = zero_fcodual(y)
-    ȳ = tangent(out)
-    function anchor_finish_pullback!!(::NoRData)
-        r̄, c̄, ā = tangent(reads), tangent(cdf_table), tangent(a)
-        D = size(cp, 1)
-        na = length(ap)
-        @inbounds for k in eachindex(y)
-            c = cp[D, k]
-            g = ȳ[k] / safe_rate(c)
-            j = min(lo + k + D - 1, na)
-            r̄[k] += g
-            ā[j] += g * c
-            c̄[D, k] += g * (ap[j] - y[k] * _safe_rate_slope(c))
-        end
-        return ntuple(_ -> NoRData(), 5)
-    end
-    return out, anchor_finish_pullback!!
-end
-
 ## The occupancy outputs from its pools: each output is a sum of pool
 ## rows, and the abscond flow is `κ` times the previous day's suspect stock.
 Mooncake.@is_primitive(
@@ -1166,37 +1018,6 @@ function Mooncake.rrule!!(
         return NoRData(), NoRData(), κ̄
     end
     return out, occupancy_outputs_pullback!!
-end
-
-## The patch renewal's outputs: each block of the infections' and the
-## importation's adjoints goes back to the input it was copied from.
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(patch_outputs), Matrix{<:Mooncake.IEEEFloat},
-        Matrix{<:Mooncake.IEEEFloat}, Matrix{<:Mooncake.IEEEFloat},
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(patch_outputs)}, seeds::CoDual, run::CoDual,
-        arrivals::CoDual
-    )
-    sp, rp, ap = primal(seeds), primal(run), primal(arrivals)
-    out = zero_fcodual(patch_outputs(sp, rp, ap))
-    ȳ = tangent(out)
-    function patch_outputs_pullback!!(::NoRData)
-        s̄, r̄, ā = tangent(seeds), tangent(run), tangent(arrivals)
-        np, L = size(sp)
-        @inbounds for t in 1:L, p in 1:np
-            s̄[p, t] += ȳ.infections[p, t]
-        end
-        @inbounds for t in axes(rp, 2), p in 1:np
-            r̄[p, t] += ȳ.infections[p, L + t]
-            ā[p, t] += ȳ.importation[p, L + t]
-        end
-        return NoRData(), NoRData(), NoRData(), NoRData()
-    end
-    return out, patch_outputs_pullback!!
 end
 
 ## The read-out of the health-zone renewal: forces, shares, infections and

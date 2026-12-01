@@ -29,7 +29,7 @@
         zone_share_renewal_kernel, zone_pre_convolution, zone_window_reports,
         zone_gravity_kernel, zone_import_fraction, zone_mixed_outputs,
         zone_unmixed_outputs, zone_split_inputs,
-        patch_outputs, occupancy_outputs, anchor_differences, anchor_finish,
+        occupancy_outputs,
         _share_out, _admission_centred_shares,
         _background_admission_shares, sum_to_zero_basis,
         _embedded_sum_to_zero_basis, knot_days, bin_row_increments,
@@ -178,14 +178,15 @@
     end
 
     ## The kernels ComposableRecurrences builds, whose rules come from the
-    ## package rather than from `src/mooncake_rules.jl`. Their cases are
-    ## derived rather than primitive, and the speed item leaves them out.
+    ## package rather than from `src/mooncake_rules.jl`, and the small
+    ## schedules derived around them. Their cases are derived rather than
+    ## primitive, and the speed item leaves them out.
     const PACKAGE_KERNELS = (
         convolve_delay, convolve_pmf, renewal_infections, patch_infections,
-        abscond_thinned_flows, two_clock_confirmed, accumulate_occupancy,
-        onset_report_cdf_table, onset_report_anchor_series,
-        zone_share_renewal_kernel, zone_pre_convolution, bin_row_increments,
-        zone_window_reports,
+        abscond_thinned, clinical_stay_survival, abscond_thinned_flows,
+        two_clock_confirmed, accumulate_occupancy, onset_report_cdf_table,
+        onset_report_anchor_series, zone_share_renewal_kernel,
+        zone_pre_convolution, bin_row_increments, zone_window_reports,
     )
 
     ## Every native rule with the argument types its call sites pass: float
@@ -629,23 +630,22 @@
             "62 zones, n = 220", zone_split_inputs, δ, w0, fp, ranges, t0_;
             perf = true
         )
-        ## The anchor differences and finish, reading past the series' end
-        ## and at the model's size.
+        ## The anchor series off a built table, reading past the series'
+        ## end, and at the model's size.
         let nrng = Xoshiro(789)
-            add!("past the end", anchor_differences, rand(nrng, 10), 4, 12)
-            add!(
-                "n = 220", anchor_differences, rand(nrng, 220), 120, 128;
-                perf = true
-            )
             tab = cumsum(rand(nrng, 6, 9); dims = 1) ./ 7
             add!(
-                "past the end", anchor_finish, randn(nrng, 9), tab,
-                rand(nrng, 12), 3
+                "past the end", onset_report_anchor_series, tab, 3,
+                rand(nrng, 12)
+            )
+            add!(
+                "a single anchor", onset_report_anchor_series, tab, 3,
+                rand(nrng, 1)
             )
             big = cumsum(rand(nrng, 28, 101); dims = 1) ./ 29
             add!(
-                "28 × 101", anchor_finish, randn(nrng, 101), big,
-                rand(nrng, 220), 120; perf = true
+                "28 × 101", onset_report_anchor_series, big, 120,
+                rand(nrng, 220); perf = true
             )
         end
         ## The occupancy outputs from its three pools, one day and the
@@ -656,22 +656,6 @@
             add!(
                 "n = 220", occupancy_outputs, rand(qrng, 3, 220), 0.02;
                 perf = true
-            )
-        end
-        ## The patch renewal's outputs, at the model's size and with the
-        ## seeds covering all but one day.
-        let orng = Xoshiro(783)
-            add!(
-                "3 patches", patch_outputs, rand(orng, 3, 4),
-                rand(orng, 3, 6), rand(orng, 3, 6)
-            )
-            add!(
-                "seeds to the last day", patch_outputs, rand(orng, 2, 5),
-                rand(orng, 2, 1), rand(orng, 2, 1)
-            )
-            add!(
-                "11 patches, n = 220", patch_outputs, rand(orng, 11, 14),
-                rand(orng, 11, 206), rand(orng, 11, 206); perf = true
             )
         end
         ra = readout_args(zrng, [3, 2])

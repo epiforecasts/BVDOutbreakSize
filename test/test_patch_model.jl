@@ -63,6 +63,26 @@ end
     @test sum(I[3, 3:end]) > 0.5 * (pools[3] - sum(seeds[3, :]))
 end
 
+@testitem "patch_infections: the seeds lead and arrivals follow them" begin
+    using BVDOutbreakSize: patch_infections, province_importation_kernel
+
+    ## The output opens with the seeds, with no arrivals over them, and
+    ## keeps the grid's size when the seeds cover all but one day.
+    g = [0.2, 0.3, 0.3, 0.2]
+    seeds = [1.0 2.0 3.0; 0.5 0.6 0.7; 0.1 0.2 0.3]
+    K = province_importation_kernel()[1:3, 1:3]
+    N = fill(1.0e6, 3)
+    for n in (4, 30)
+        out = patch_infections(fill(1.2, 3, n), g, seeds, K, 0.1, N)
+        @test size(out.infections) == (3, n)
+        @test size(out.importation) == (3, n)
+        @test out.infections[:, 1:3] == seeds
+        @test all(iszero, out.importation[:, 1:3])
+        @test all(>=(0), out.importation[:, 4:end])
+        @test any(>(0), out.importation[:, 4:end])
+    end
+end
+
 @testitem "patch_infections: new infections stay within each pool" begin
     using BVDOutbreakSize: patch_infections, province_importation_kernel
 
