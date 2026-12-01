@@ -804,6 +804,7 @@ end
 @testitem "reconstruct_rt: a patch chain gives the national R_T at the cut-off" tags = [
     :slow,
 ] setup = [PatchJointChain] begin
+    using BVDOutbreakSize: ZONE_GI_NMAX
     chn = patch_chain
     rt_start = clamp(
         obs.n - round(Int, obs.tmrca_days) + RENEWAL_START_LEAD,
@@ -823,6 +824,19 @@ end
     for i in eachindex(R_T)
         @test rt[i, obs.n] ≈ R_T[i] rtol = 1.0e-8
     end
+    ## Every day matches the renewal inversion of one draw's summed
+    ## infections, not only the cut-off.
+    inf = collect(first(vec(collect(chn[:infections_patch]))))
+    total = vec(sum(reshape(inf, :, obs.n); dims = 1))
+    gi = (;
+        gi_mean = first(vec(Array(chn[Symbol("gi_state.gi_mean")]))),
+        gi_sd = first(vec(Array(chn[Symbol("gi_state.gi_sd")]))),
+    )
+    g = returned(generation_interval_model(ZONE_GI_NMAX), gi).g
+    expected = implied_national_Rt(total, g)
+    @test all(
+        rt[1, d] ≈ expected[d] for d in rt_start:obs.n
+    )
 end
 
 @testitem "reconstruct_patch_rt: matches the chain's own per-patch Rt" tags = [

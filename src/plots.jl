@@ -2281,7 +2281,7 @@ end
 """
 Reconstruct each posterior draw's daily reproduction-number trajectory
 `Rt` from the sampled weekly random-walk parameters, returning a
-`ndraws × n` matrix masked to each draw's established window (`missing`
+`ndraws × n` matrix masked to the established window (`missing`
 before `rt_start`). The saved chain stores only the cut-off `R_T`, so each
 draw's daily `Rt` is rebuilt by mirroring [`rt_walk_model`](@ref): weekly
 knots ([`knot_days`](@ref)) from `rt_walk_start` at `rt_state.log_R0` and
@@ -2305,14 +2305,15 @@ R_t = \\frac{I_t}{\\sum_{s \\ge 1} I_{t-s} g_s}, \\qquad I_t = \\sum_p I_{p,t},
 ```
 
 with `g` the draw's generation interval of length `gi_nmax`, the model's
-default. Day `n` then equals the chain's `R_T` exactly.
+default. Day `n` then equals the chain's `R_T` exactly. The walk keywords
+`breakpoint`, `rt_walk_start`, `week` and `ramp` are unused on this path.
 Shared by [`plot_rt`](@ref) and [`plot_rt_streams`](@ref).
 """
 function reconstruct_rt(
         chn; n::Integer, breakpoint::Real,
         rt_start::Integer = 1, rt_walk_start::Integer = rt_start,
         week::Integer = 7, ramp::Real = RT_INTERVENTION_RAMP,
-        gi_nmax::Integer = cdf_nmax(Gamma(2.71, 5.65))
+        gi_nmax::Integer = ZONE_GI_NMAX
     )
     _has_key(chn, :infections_patch) &&
         return _reconstruct_rt_effective(chn; n, rt_start, gi_nmax)
@@ -2332,20 +2333,15 @@ end
 function _reconstruct_rt_effective(
         chn; n::Integer, rt_start::Integer, gi_nmax::Integer
     )
-    flat = [collect(Float64, v) for v in vec(collect(chn[:infections_patch]))]
-    len = length(first(flat))
-    len % n == 0 || error(
-        "reconstruct_rt: `infections_patch` holds $len entries, not a " *
-            "whole number of patches over $n days."
-    )
-    np = len ÷ n
+    np = length(first(_draw_vectors(chn, :infections_patch))) ÷ n
+    daily = _patch_daily(chn, :infections_patch, np, n)
     gi_mean = _draws(chn, Symbol("gi_state.gi_mean"))
     gi_sd = _draws(chn, Symbol("gi_state.gi_sd"))
     gi = generation_interval_model(gi_nmax)
-    rt = Matrix{Union{Missing, Float64}}(missing, length(flat), n)
+    rt = Matrix{Union{Missing, Float64}}(missing, length(gi_mean), n)
     start = clamp(rt_start, 1, n)
-    for i in eachindex(flat)
-        total = vec(sum(reshape(flat[i], np, n); dims = 1))
+    for i in eachindex(gi_mean)
+        total = sum(daily[p][i] for p in 1:np)
         g = returned(gi, (; gi_mean = gi_mean[i], gi_sd = gi_sd[i])).g
         for d in start:n
             rt[i, d] = implied_national_Rt_at(total, g, d)
