@@ -94,10 +94,42 @@ const STALE = Dict(
     ## discharge figures changed.
     (176, "ituri") => "SitRep 175's census repeated with SitRep 175's la veille",
     (176, "nord_kivu") => "SitRep 175's census repeated with SitRep 175's la veille",
+    ## Nord-Ubangi's paragraph repeats SitRep 180's word for word (Wapinda 4
+    ## confirmés et 15 suspects, Yakoma 2 et 12).
+    (181, "nord_ubangi") => "word-for-word repeat of SitRep 180",
+    ## The Haut-Uélé, Nord-Ubangi and Sud-Ubangi paragraphs repeat SitRep
+    ## 182's word for word, as does Haut-Uélé's laboratory bullet (20 samples,
+    ## 4 positives) against 13 new Haut-Uélé cases that day.
+    (183, "haut_uele") => "word-for-word repeat of SitRep 182",
+    (183, "nord_ubangi") => "word-for-word repeat of SitRep 182",
+    (183, "sud_ubangi") => "word-for-word repeat of SitRep 182",
+    ## Haut-Uélé's paragraph repeats SitRep 189's 35 confirmés et 19
+    ## suspects, 17 admissions, 2 deaths, 231 cumulative recoveries, its 25,
+    ## 22 and 27 % rates and its meals (54 patients, 83 PPL, 47
+    ## accompagnants); only the total changes, to 71, which its own 35 + 19
+    ## does not give, while page 1 prints 6 Haut-Uélé recoveries that day.
+    (190, "haut_uele") => "SitRep 189's paragraph repeated with a new total of 71",
+    ## Haut-Uélé's census repeats SitRep 191's (80 patients, 34 confirmés et
+    ## 46 suspects, 43 %, 51 % and 34 %) while its admissions and sorties
+    ## change (13 and 7 against 7 and 2), which 80 + 13 - 7 does not close.
+    (192, "haut_uele") => "SitRep 191's census repeated with new flows",
 )
 const MISPRINTED = Dict(
     (164, "nord_kivu", :admissions_24h) =>
         "495 admissions cannot close SitRep 163's 495 patients to 497",
+    ## SitRep 177's own editors' notes say these two cells are wrong.
+    (177, "ituri", :patients_isolated) =>
+        "the report's own editors' note says 363 does not close (371 by flow, 358 by split)",
+    (177, "nord_kivu", :admissions_24h) =>
+        "the report's own editors' note says the 6 + 73 split gives 79, not 81",
+    (179, "nord_kivu", :patients_isolated) =>
+        "535 + 167 - 118 = 584, the 15 + 100 + 14 sorties give 129 not 118, and 535 repeats SitRep 178's total",
+    (181, "nord_kivu", :admissions_24h) =>
+        "604 (132 confirmés et 472 suspects) is SitRep 180's census printed as admissions",
+    ## SitRep 193 opens Ituri at 347 (84 admissions against 84 sorties, 32 %),
+    ## which SitRep 192's 68 (7 admissions, 74 sorties, also 32 %) cannot close.
+    (192, "ituri", :patients_isolated) =>
+        "68 at 32 % cannot close SitRep 193's opening census of 347 at the same 32 %",
 )
 const ORDER = [
     "ituri", "nord_kivu", "sud_kivu", "haut_uele", "tshopo", "bas_uele",

@@ -3,6 +3,71 @@
 Release notes for BVDOutbreakSize.
 Major versions of the report are kept as [GitHub Releases](https://github.com/epiforecasts/BVDOutbreakSize/releases); each push to `main` also republishes the rendered analysis and the `output/` artifacts.
 
+## v4.0.0
+
+Changes since v3.3.0.
+
+A major version: the recurrences and convolutions run on ComposableRecurrences.jl, and the data run to SitRep 197.
+
+### Infrastructure
+
+- Every recurrence, convolution, computed delay kernel and binned running total runs on [ComposableRecurrences.jl](https://github.com/EpiAware/ComposableRecurrences.jl), pinned by commit in `Project.toml` (#1152).
+  The hand-written kernels and their Mooncake rules are removed.
+  Values and gradients match v3.3.0 to round-off, so fitted values change only by sampling noise.
+  A zero-weight lag now gives `NaN` for an `Inf` input, as IEEE arithmetic does.
+
+### Data
+
+- The model cut-off advances from SitRep 194 (24 November) to SitRep 197 (27 November) (#1281).
+  SitReps 195 to 197 print no symptom-onset figure (#1262).
+  Fitted values change with the new data.
+
+## v3.3.0
+
+Changes since v3.2.0.
+
+A minor version: each province's walk in its share of the background admissions starts at its own first printed admission, and the data run to SitRep 194.
+
+### Model
+
+- Each province's walk in its share of the background admissions starts at its own first printed admission rather than at the first printed admission of any province (#1273, #1275).
+  Nord-Ubangi first prints admissions on 12 November, so its level had been set on a day with no Nord-Ubangi data. That level, months of walk steps and the walk scale traded off along a ridge, and the joint fit failed its convergence gate on the province care shares.
+  Fitted province care shares change.
+
+### Data
+
+- The model cut-off advances from SitRep 188 (18 November) to SitRep 194 (24 November) (#1274, #1278).
+  SitReps 189 to 194 print no symptom-onset figure (#1262).
+  The isolation tiles of SitReps 189 to 192 are left out, as on SitReps 181, 182, 184 and 186 to 188 (#1266).
+  The tiles of SitReps 193 and 194 are kept, since they are close to their province paragraphs.
+  The SitRep 190 and 192 Haut-Uélé care paragraphs repeat the day before's census, so they are left out.
+  SitRep 192's Ituri census (68, against 347 the day after) is left out as a misprint.
+  Kibirizi (Nord-Kivu) enters the health-zone blocks on SitRep 192.
+  Fitted values change with the new data.
+
+## v3.2.0
+
+Changes since v3.1.0.
+
+A minor version: the health-zone stage draws its province infections apart from the delays, and the data run to SitRep 188.
+
+### Model
+
+- The health-zone stage draws the weekly province infections independently of the importation intensities and the delays, so its province totals no longer fall below the joint model's (#1122).
+  The zone in-sample page compares the two by province, and fitted zone values change.
+
+### Data
+
+- The model cut-off advances from SitRep 171 (1 November) to SitRep 188 (18 November) (#1251, #1254, #1257, #1261, #1265, #1270, #1272).
+  SitRep 172 (2 November) is not on insp.cd, so 173 follows 171.
+  SitRep 177 was published with its editors' review notes in the text, and the Ituri care census and Nord-Kivu admissions they flag as wrong are left out.
+  Watsa (Haut-Uélé) joins the health-zone blocks at SitRep 181.
+  SitReps 179 to 188 print no symptom-onset figure (#1262).
+  The isolation tile on SitReps 181, 182, 184 and 186 to 188 and the Nord-Kivu beds from SitRep 183 are raised in #1266.
+  SitRep 186 withdraws two Tshopo deaths that SitRep 185 marked as under harmonisation, so the health-zone and province death blocks skip 15 November (#1269).
+  Fitted values change with the new data.
+- Tests pin the SitRep 181 and 183 province care exclusions (#1267).
+
 ## v3.1.0
 
 Changes since v3.0.0.
@@ -35,8 +100,6 @@ A minor version: every affected province is its own patch, the importation kerne
 
 ### Model
 
-- The health-zone stage draws the weekly province infections independently of the importation intensities and the delays, so its province totals no longer fall below the joint model's (#1122).
-  The zone in-sample page compares the two by province, and fitted zone values change.
 - The onset-to-admission Gamma scale prior is `LogNormal(log(3.694), 0.32)` at the onset-to-report, onset-to-detection and onset-to-death delays, and fitted values change (#1087).
 - Every affected province is its own patch, so the joint model has eight patches rather than Ituri, Nord-Kivu, Haut-Uele and a pooled `other` (#1147).
   SitRep 155 (16 October) reports the first confirmed cases in an eighth province, Nord-Ubangi, and the maintainers chose to give it its own patch.
