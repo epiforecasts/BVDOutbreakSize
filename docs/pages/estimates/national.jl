@@ -477,7 +477,7 @@ rt_fig #hide
 
 #md # ```@raw html
 #md # <figcaption>
-#md # Daily reproduction number of the national trend, net of depletion, from the renewal start to the cut-off, with 30%, 60% and 90% credible ribbons and about a hundred sampled trajectories.
+#md # Daily national effective reproduction number, read off the infections summed over the provinces as the latest reproduction number above is, so it includes depletion. It runs from the renewal start to the cut-off, with 30%, 60% and 90% credible ribbons and about a hundred sampled trajectories.
 #md # Red lines mark the centre of the logistic response ramp (dashed, the first situation report on 18 May 2026) and one 21-day ramp time scale after it (dotted).
 #md # Grey dashed lines mark a reproduction number of one and the cut-off.
 #md # </figcaption>

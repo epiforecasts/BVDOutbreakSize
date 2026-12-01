@@ -801,6 +801,30 @@ end
     @test_throws ErrorException patch_summary_table(chn, np; patch = 9)
 end
 
+@testitem "reconstruct_rt: a patch chain gives the national R_T at the cut-off" tags = [
+    :slow,
+] setup = [PatchJointChain] begin
+    chn = patch_chain
+    rt_start = clamp(
+        obs.n - round(Int, obs.tmrca_days) + RENEWAL_START_LEAD,
+        1, obs.n
+    )
+    rt_walk_start = clamp(
+        round(Int, obs.who_first_sitrep_days) - RT_WALK_LEAD, rt_start, obs.n
+    )
+    rt = reconstruct_rt(
+        chn; n = obs.n, breakpoint = obs.who_first_sitrep_days,
+        rt_start = rt_start, rt_walk_start = rt_walk_start
+    )
+    @test size(rt) == (PATCH_DRAWS, obs.n)
+    @test all(ismissing, rt[:, 1:(rt_start - 1)])
+    ## The plotted national trajectory ends at the reported `R_T`.
+    R_T = vec(Array(chn[:R_T]))
+    for i in eachindex(R_T)
+        @test rt[i, obs.n] ≈ R_T[i] rtol = 1.0e-8
+    end
+end
+
 @testitem "reconstruct_patch_rt: matches the chain's own per-patch Rt" tags = [
     :slow,
 ] setup = [PatchJointChain] begin

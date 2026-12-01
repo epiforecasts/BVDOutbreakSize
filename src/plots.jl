@@ -2292,15 +2292,30 @@ ramp ([`sigmoid_ramp`](@ref)) centred at the outbreak-response
 `breakpoint`.
 Each day is then scaled by the draw's susceptible fraction at the end of
 the day before, the chain's `susceptible_fraction`, so the trajectory is
-net of depletion ([`adjusted_rt`](@ref)). A chain without that series is
-returned unscaled.
+the effective reproduction number, depletion included ([`adjusted_rt`](@ref)).
+A chain without that series is returned unscaled.
+
+A chain from the patch model carries `infections_patch`. Its walk is the
+unweighted centre of the patches' reproduction numbers, not the national
+effective reproduction number, so each day is instead read off the summed
+infections as `R_T` is at the cut-off ([`implied_national_Rt_at`](@ref)),
+
+```math
+R_t = \\frac{I_t}{\\sum_{s \\ge 1} I_{t-s} g_s}, \\qquad I_t = \\sum_p I_{p,t},
+```
+
+with `g` the draw's generation interval of length `gi_nmax`, the model's
+default. Day `n` then equals the chain's `R_T` exactly.
 Shared by [`plot_rt`](@ref) and [`plot_rt_streams`](@ref).
 """
 function reconstruct_rt(
         chn; n::Integer, breakpoint::Real,
         rt_start::Integer = 1, rt_walk_start::Integer = rt_start,
-        week::Integer = 7, ramp::Real = RT_INTERVENTION_RAMP
+        week::Integer = 7, ramp::Real = RT_INTERVENTION_RAMP,
+        gi_nmax::Integer = cdf_nmax(Gamma(2.71, 5.65))
     )
+    _has_key(chn, :infections_patch) &&
+        return _reconstruct_rt_effective(chn; n, rt_start, gi_nmax)
     rt = _reconstruct_rt_walk(
         chn; n, breakpoint, rt_start, rt_walk_start, week, ramp
     )
@@ -2308,6 +2323,33 @@ function reconstruct_rt(
     fractions = _draw_vectors(chn, :susceptible_fraction)
     for i in axes(rt, 1)
         _deplete_rt!(view(rt, i, :), fractions[i])
+    end
+    return rt
+end
+
+## The national effective reproduction number of a patch chain on each day
+## from `rt_start`, read off the infections summed over the patches.
+function _reconstruct_rt_effective(
+        chn; n::Integer, rt_start::Integer, gi_nmax::Integer
+    )
+    flat = [collect(Float64, v) for v in vec(collect(chn[:infections_patch]))]
+    len = length(first(flat))
+    len % n == 0 || error(
+        "reconstruct_rt: `infections_patch` holds $len entries, not a " *
+            "whole number of patches over $n days."
+    )
+    np = len ÷ n
+    gi_mean = _draws(chn, Symbol("gi_state.gi_mean"))
+    gi_sd = _draws(chn, Symbol("gi_state.gi_sd"))
+    gi = generation_interval_model(gi_nmax)
+    rt = Matrix{Union{Missing, Float64}}(missing, length(flat), n)
+    start = clamp(rt_start, 1, n)
+    for i in eachindex(flat)
+        total = vec(sum(reshape(flat[i], np, n); dims = 1))
+        g = returned(gi, (; gi_mean = gi_mean[i], gi_sd = gi_sd[i])).g
+        for d in start:n
+            rt[i, d] = implied_national_Rt_at(total, g, d)
+        end
     end
     return rt
 end
@@ -2937,11 +2979,10 @@ y-axis so the provinces are compared rather than each rescaled to its own
 range. The intervention breakpoint (dashed), one ramp time scale after it
 (dotted) and the cut-off are marked as in [`plot_rt`](@ref).
 
-The grey reference is the central trend the provinces pool toward, net of
-depletion, rather than any one province. A panel tracking the grey band says
-that province moves with the trend. Separation between panels is
-the spatial signal, and `region_drift_sd`, the sd of each province's
-weekly deviation innovation, measures it.
+The grey reference is the national effective reproduction number, read off
+the infections summed over the provinces, rather than any one province.
+Separation between panels is the spatial signal, and `region_drift_sd`, the
+sd of each province's weekly deviation innovation, measures it.
 """
 function plot_rt_patches(
         chn; n::Integer, breakpoint::Real,
