@@ -943,10 +943,8 @@ trajectory by inverting the renewal equation:
     Rt_national(t) = I_total(t) / sum_s I_total(t-s) * g_s
 
 This reconstructs what a single-patch model would estimate as the national
-Rt from the aggregated infection count. The denominator is the pressure of
-a renewal with kernel `g` (`pressure(Recurrence(g), I_total)`), zero before
-the first day. The first day, and any day whose force of infection is zero,
-returns zero.
+Rt from the aggregated infection count. The first day, and any day whose
+force of infection is zero, returns zero.
 
 A model that needs the reproduction number on one day only should call
 [`implied_national_Rt_at`](@ref), which this is the trajectory form of.
