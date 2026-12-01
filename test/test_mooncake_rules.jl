@@ -29,7 +29,7 @@
         zone_share_renewal_kernel, zone_pre_convolution, zone_window_reports,
         zone_gravity_kernel, zone_import_fraction, zone_mixed_outputs,
         zone_unmixed_outputs, zone_split_inputs,
-        occupancy_outputs, anchor_differences, anchor_finish,
+        occupancy_outputs,
         _share_out, _admission_centred_shares,
         _background_admission_shares, sum_to_zero_basis,
         _embedded_sum_to_zero_basis, knot_days, bin_row_increments,
@@ -630,23 +630,22 @@
             "62 zones, n = 220", zone_split_inputs, δ, w0, fp, ranges, t0_;
             perf = true
         )
-        ## The anchor differences and finish, reading past the series' end
-        ## and at the model's size.
+        ## The anchor series off a built table, reading past the series'
+        ## end, and at the model's size.
         let nrng = Xoshiro(789)
-            add!("past the end", anchor_differences, rand(nrng, 10), 4, 12)
-            add!(
-                "n = 220", anchor_differences, rand(nrng, 220), 120, 128;
-                perf = true
-            )
             tab = cumsum(rand(nrng, 6, 9); dims = 1) ./ 7
             add!(
-                "past the end", anchor_finish, randn(nrng, 9), tab,
-                rand(nrng, 12), 3
+                "past the end", onset_report_anchor_series, tab, 3,
+                rand(nrng, 12)
+            )
+            add!(
+                "a single anchor", onset_report_anchor_series, tab, 3,
+                rand(nrng, 1)
             )
             big = cumsum(rand(nrng, 28, 101); dims = 1) ./ 29
             add!(
-                "28 × 101", anchor_finish, randn(nrng, 101), big,
-                rand(nrng, 220), 120; perf = true
+                "28 × 101", onset_report_anchor_series, big, 120,
+                rand(nrng, 220); perf = true
             )
         end
         ## The occupancy outputs from its three pools, one day and the

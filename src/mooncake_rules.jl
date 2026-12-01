@@ -981,69 +981,6 @@ function Mooncake.rrule!!(
     return out, zone_import_fraction_pullback!!
 end
 
-## The anchor differences: each `Δa[i]` passes `+1` to the day it reads
-## first and `−1` to the day after, clamped to the series' last day.
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(anchor_differences), Vector{<:Mooncake.IEEEFloat}, Integer,
-        Integer,
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(anchor_differences)}, a::CoDual, u_lo::CoDual,
-        m::CoDual
-    )
-    ap, lo, mp = primal(a), primal(u_lo), primal(m)
-    out = zero_fcodual(anchor_differences(ap, lo, mp))
-    ȳ = tangent(out)
-    function anchor_differences_pullback!!(::NoRData)
-        ā = tangent(a)
-        na = length(ap)
-        @inbounds for i in 1:mp
-            ā[min(lo + i - 1, na)] += ȳ[i]
-            ā[min(lo + i, na)] -= ȳ[i]
-        end
-        return ntuple(_ -> NoRData(), 4)
-    end
-    return out, anchor_differences_pullback!!
-end
-
-## `out[k] = (r_k + c_k a_{k+D}) / safe_rate(c_k)` with `c_k` the last CDF
-## value of column `k`: `r̄_k = ō_k / d`, the anchor gets `ō_k c_k / d`, and
-## `c_k` gets `ō_k a / d` less `ō_k out_k / d` where the floor passes it.
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(anchor_finish), Vector{<:Mooncake.IEEEFloat},
-        Matrix{<:Mooncake.IEEEFloat}, Vector{<:Mooncake.IEEEFloat}, Integer,
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(anchor_finish)}, reads::CoDual, cdf_table::CoDual,
-        a::CoDual, u_lo::CoDual
-    )
-    rp, cp, ap, lo = primal(reads), primal(cdf_table), primal(a), primal(u_lo)
-    y = anchor_finish(rp, cp, ap, lo)
-    out = zero_fcodual(y)
-    ȳ = tangent(out)
-    function anchor_finish_pullback!!(::NoRData)
-        r̄, c̄, ā = tangent(reads), tangent(cdf_table), tangent(a)
-        D = size(cp, 1)
-        na = length(ap)
-        @inbounds for k in eachindex(y)
-            c = cp[D, k]
-            g = ȳ[k] / safe_rate(c)
-            j = min(lo + k + D - 1, na)
-            r̄[k] += g
-            ā[j] += g * c
-            c̄[D, k] += g * (ap[j] - y[k] * _safe_rate_slope(c))
-        end
-        return ntuple(_ -> NoRData(), 5)
-    end
-    return out, anchor_finish_pullback!!
-end
-
 ## The occupancy outputs from its pools: each output is a sum of pool
 ## rows, and the abscond flow is `κ` times the previous day's suspect stock.
 Mooncake.@is_primitive(

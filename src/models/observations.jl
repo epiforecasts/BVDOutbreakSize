@@ -3456,7 +3456,7 @@ end
 [`onset_report_cdf_table`](@ref) spans, its column `k` being onset date
 `u_lo + k - 1`. This is the form [`onset_reporting_model`](@ref) calls, off
 the table it shares with [`onset_report_moments`](@ref). Pure, top-level,
-one indexed loop over the table and no further hazard evaluation.
+with no further hazard evaluation.
 """
 function onset_report_anchor_series(
         cdf_table::AbstractMatrix,
@@ -3465,54 +3465,14 @@ function onset_report_anchor_series(
     D, nu = size(cdf_table)
     T = promote_type(eltype(cdf_table), eltype(a))
     (nu == 0 || D == 0) && return zeros(T, nu)
-    ## Summed by parts, `Σ_d (F_d - F_{d-1}) a(u + d)` is
-    ## `Σ_d F_d (a(u + d) - a(u + d + 1)) + F_{D-1} a(u + D)`, which reads the
-    ## table itself forward from each onset date. `a` runs from the first
-    ## onset date and holds its last value past its end.
-    Δa = anchor_differences(a, Int(u_lo), nu + D - 1)
-    reads = Convolution(TimeVarying(cdf_table, Primary()))'(Δa; stop = nu)
-    return anchor_finish(reads, cdf_table, a, Int(u_lo))
-end
-
-## The anchor read at day `i` from `u_lo`, holding its last value past
-## its end.
-_anchor_at(a, u_lo, i) = a[min(u_lo + i - 1, length(a))]
-
-"""
-$(TYPEDSIGNATURES)
-
-The `m` forward differences `a(u) - a(u + 1)` of the anchor series `a` from
-day `u_lo`, which holds its last value past its end. A plain loop with its
-own reverse rule, for [`onset_report_anchor_series`](@ref).
-"""
-function anchor_differences(a::AbstractVector, u_lo::Integer, m::Integer)
-    Δa = Vector{eltype(a)}(undef, m)
-    @inbounds for i in 1:m
-        Δa[i] = _anchor_at(a, u_lo, i) - _anchor_at(a, u_lo, i + 1)
-    end
-    return Δa
-end
-
-"""
-$(TYPEDSIGNATURES)
-
-The anchor series of [`onset_report_anchor_series`](@ref) from the table's
-reads of the differences: each onset date's read plus its last CDF value
-times the anchor `D` days on, over the floored last CDF value. A plain loop
-with its own reverse rule.
-"""
-function anchor_finish(
-        reads::AbstractVector, cdf_table::AbstractMatrix, a::AbstractVector,
-        u_lo::Integer
-    )
-    D, nu = size(cdf_table)
-    T = promote_type(eltype(reads), eltype(cdf_table), eltype(a))
-    out = Vector{T}(undef, nu)
-    @inbounds for k in 1:nu
-        c = cdf_table[D, k]
-        out[k] = (reads[k] + c * _anchor_at(a, u_lo, k + D)) / safe_rate(c)
-    end
-    return out
+    ## Each onset date reads the anchor over its delays, weighted by the
+    ## table's increments normalised by its last value. `a` runs from the
+    ## first onset date and holds its last value past its end.
+    na = length(a)
+    a_u = view(a, Int(u_lo):na)
+    pmf = Normalised(Increments(TimeVarying(cdf_table, Primary())))
+    tail = fill(a[na], max(nu + D - 1 - length(a_u), 0))
+    return Convolution(TimeVarying(pmf, Primary()))'(a_u; tail, stop = nu)
 end
 """
     onset_report_moments(onsets, logit_h0, γ, grid_start, alpha, onset_idx,
