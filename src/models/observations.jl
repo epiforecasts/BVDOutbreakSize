@@ -1937,13 +1937,14 @@ function accumulate_occupancy(
     ## previous day's confirmed share, and a pool's overshoot below zero is
     ## charged to the other one, which is where the balance's clamps act.
     hz = TimeVarying(conf_hazard)
+    ## The hazard is a rate times a borrowed hazard and the abscond rate's
+    ## prior has no upper bound, so either can pass one: the shares are
+    ## unbounded.
+    share = Share(; bounded = false)
     flows = Depletion(
-        ## The hazard is a rate times a borrowed hazard and the abscond
-        ## rate's prior has no upper bound, so either can pass one; as a
-        ## `Derived` a share is not checked against one.
-        Flow(:unconf => :conf, Derived(identity, hz); form = Share()),
-        Flow(:unconf => 0, Derived(identity, κ); form = Share()),
-        Flow(:bg => 0, Derived(identity, κ); form = Share()),
+        Flow(:unconf => :conf, hz; form = share),
+        Flow(:unconf => 0, κ; form = share),
+        Flow(:bg => 0, κ; form = share),
         Flow(0 => :unconf, TimeVarying(A_bvd); form = Truncate()),
         Flow(0 => :bg, TimeVarying(A_bg); form = Truncate()),
         Flow(
@@ -1953,13 +1954,12 @@ function accumulate_occupancy(
         Flow(:bg => 0, TimeVarying(ruleout); form = Truncate());
         pools = (:unconf, :conf, :bg)
     )
-    ## The stocks start empty and every inflow is a flow, so the call takes
-    ## no gain and `stop` sets the number of days. The clamp floors the
-    ## unconfirmed pool when its shares pass one.
+    ## The stocks start empty, as the three pools set the strata, and
+    ## every inflow is a flow, so the call takes no kernel, history or gain
+    ## and `stop` sets the number of days. The clamp floors the unconfirmed
+    ## pool when its shares pass one.
     floor_ = ComposableRecurrences.Transform(clamp, zero(T), T(Inf))
-    Y = Recurrence([true]; modifiers = (flows, floor_))(;
-        history = zeros(T, 3, 1), stop = n
-    )
+    Y = Recurrence(; modifiers = (flows, floor_))(; stop = n)
     return occupancy_outputs(Y, κ)
 end
 

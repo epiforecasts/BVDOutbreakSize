@@ -411,23 +411,18 @@ function patch_infections(
     K = size(importation_kernel, 1) == np ? importation_kernel :
         importation_kernel[1:np, 1:np]
     pool0 = [_pool_after_seed(N[p], view(seeds_matrix, p, :)) for p in 1:np]
-    modifiers = (
-        Redistribute(K, epsilon),
-        Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
+    modifiers = (;
+        importation = Redistribute(K, epsilon),
+        depletion = Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
     )
     renewal = Recurrence(g; modifiers)
-    ## `record` as a `Val` lets the return type infer from the argument
-    ## types alone, which under Mooncake halves the call's allocations; the
-    ## asserts keep the result typed for the read-out.
     ## With the history joined, the run starts with the seeds and the
     ## arrivals are zero over them.
     (; y, trace) = renewal(
         Rt_matrix; history = seeds_matrix, start = L + 1,
-        record = Val((:trace,)), include_history = true
+        record = Trace(), include_history = true
     )
-    infections = convert(Matrix{Tp}, y)::Matrix{Tp}
-    importation = convert(Matrix{Tp}, first(trace.modifiers))::Matrix{Tp}
-    return (; infections, importation)
+    return (; infections = y, trace.importation)
 end
 
 """

@@ -1046,27 +1046,16 @@ function zone_share_renewal_kernel(
             spill = Redistribute(mix.within, ε)
         ) :
         Allocate(patch_ranges, totals)
-    renewal = Recurrence(g; modifiers = (split,))
+    renewal = Recurrence(g; modifiers = (; split))
     h0 = zeros(eltype(gain), nz, 1)
-    ## `record` as a `Val` lets the return type infer from the argument
-    ## types alone, which cuts the call's allocations under Mooncake; the
-    ## asserts keep the result typed for the read-out.
-    run = renewal(gain; history = h0, add, record = Val((:trace,)))
-    T = promote_type(
-        eltype(gain), eltype(pre), eltype(g), eltype(I_bar),
-        on ? promote_type(
-                eltype(mix.within), eltype(mix.between),
-                eltype(mix.origin_weight), eltype(mix.import_fraction),
-                eltype(ε)
-            ) : Bool
-    )
-    Iz = convert(Matrix{T}, run.y)::Matrix{T}
     ## The recurrence's own pressure is the zones' force from the grid.
-    q = convert(Matrix{T}, run.trace.pressure)::Matrix{T}
-    on || return zone_unmixed_outputs(Iz, q, pre, I_bar, patch_ranges, t0)
-    tr = convert(Matrix{T}, first(run.trace.modifiers))::Matrix{T}
+    run = renewal(gain; history = h0, add, record = (Pressure(), Trace()))
+    on || return zone_unmixed_outputs(
+        run.y, run.pressure, pre, I_bar, patch_ranges, t0
+    )
     return zone_mixed_outputs(
-        Iz, tr, q, pre, I_bar, mix.import_fraction, patch_ranges, t0
+        run.y, run.trace.split, run.pressure, pre, I_bar,
+        mix.import_fraction, patch_ranges, t0
     )
 end
 
