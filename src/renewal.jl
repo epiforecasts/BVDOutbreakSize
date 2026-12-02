@@ -896,7 +896,7 @@ function implied_national_Rt(
         g::AbstractVector
     )
     Tp = promote_type(eltype(infections_total), eltype(g))
-    force = pressure(Recurrence(g), infections_total)
+    force = Convolution(g; lags = 1:length(g))(infections_total)
     return Tp[
         f > zero(f) ? safe_rate(i) / f : zero(Tp)
             for (i, f) in zip(infections_total, force)
