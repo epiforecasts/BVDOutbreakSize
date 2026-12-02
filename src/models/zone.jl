@@ -232,13 +232,11 @@ function zone_pre_convolution(
         first_lag::Integer
     )
     ## Only the days before `t0` enter, and the convolution runs on to the
-    ## last day; the lags before `first_lag` are zero weights in front of
-    ## `w`.
+    ## last day.
     n = size(I_bar, 2)
     before = I_bar[:, 1:clamp(t0 - 1, 0, n)]
-    kernel = zeros(eltype(w), length(w) + first_lag)
-    kernel[(first_lag + 1):end] .= w
-    return Convolution(kernel)(before; stop = n)
+    lags = first_lag:(first_lag + length(w) - 1)
+    return Convolution(w; lags)(before; stop = n)
 end
 
 ## --- The shared quantity -------------------------------------------------

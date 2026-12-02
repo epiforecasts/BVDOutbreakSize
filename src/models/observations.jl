@@ -3269,8 +3269,6 @@ end
 ## Share of an onset date's eventual reports in by a delay, from the
 ## survival to that delay `surv_n` and to the end of the support `surv_D`:
 ## `(1 − surv_n) / (1 − surv_D)`, with the denominator floored.
-## [`onset_report_G`](@ref) and [`onset_report_expected_total`](@ref) both
-## call it.
 @inline _onset_report_share(surv_n, surv_D) =
     (one(surv_n) - surv_n) / safe_rate(one(surv_D) - surv_D)
 
@@ -3363,32 +3361,6 @@ function onset_report_cdf_table(
 end
 
 _logistic_sum(a, b) = logistic(a + b)
-
-## The survival recurrence of each onset date's delay column, as
-## `onset_report_expected_total` walks it (`onset_report_cdf_table` takes the
-## same columns through the package). Column `k` is onset date
-## `u_lo + k - 1`: `S[j + 1, k]` is the
-## survival product up to and including delay `j`, and, unless `H` is
-## `nothing`, `H[j + 1, k]` is that delay's hazard.
-function _onset_columns!(
-        H::Union{Nothing, AbstractMatrix}, S::AbstractMatrix,
-        logit_h0::AbstractVector, γ::AbstractVector, grid_start::Integer,
-        u_lo::Integer
-    )
-    ng = length(γ)
-    T = eltype(S)
-    @inbounds for k in axes(S, 2)
-        u = Int(u_lo) + k - 1
-        surv = one(T)
-        for j in axes(S, 1)
-            hj = logistic(logit_h0[j] + γ[clamp(u + j - grid_start, 1, ng)])
-            surv *= (one(T) - hj)
-            S[j, k] = surv
-            H === nothing || (H[j, k] = hj)
-        end
-    end
-    return nothing
-end
 
 """
     onset_report_anchor(logit_h0, γ, u, grid_start, a)
@@ -3720,8 +3692,8 @@ needed here.
 
 Safe for any `as_of` and any `γ`/`alpha` length, including the degenerate
 `length(γ) < D` case, because both indices are clamped rather than assumed
-in range. An empty delay support (`D = 0`) gives zero. Pure, top-level,
-single indexed loop.
+in range. An empty delay support (`D = 0`) gives zero. Reads the delay-CDF
+table [`onset_report_cdf_table`](@ref) from onset date 1 to `as_of`.
 """
 function onset_report_expected_total(
         onsets::AbstractVector,
@@ -3735,13 +3707,14 @@ function onset_report_expected_total(
     D == 0 && return zero(T)
     t = Int(as_of)
     ge = max(min(t, length(onsets)), 0)
-    S = Matrix{T}(undef, D, ge)
-    _onset_columns!(nothing, S, logit_h0, γ, grid_start, 1)
+    ## Column `u` holds onset date `u`'s reported share by each delay,
+    ## before it is normalised by its last entry.
+    F = onset_report_cdf_table(logit_h0, γ, grid_start, 1, ge)
     na = length(alpha)
     total = zero(T)
     @inbounds for u in 1:ge
         α = alpha[clamp(u - Int(grid_start) + 1, 1, na)]
-        share = _onset_report_share(S[min(t - u, D - 1) + 1, u], S[D, u])
+        share = F[min(t - u, D - 1) + 1, u] / safe_rate(F[D, u])
         total += onsets[u] * (α * share)
     end
     return total
