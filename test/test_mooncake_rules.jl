@@ -187,6 +187,7 @@
         two_clock_confirmed, accumulate_occupancy, onset_report_cdf_table,
         onset_report_anchor_series, zone_share_renewal_kernel,
         zone_pre_convolution, bin_row_increments, zone_window_reports,
+        euler_lotka_r,
     )
 
     ## Every native rule with the argument types its call sites pass: float
@@ -764,7 +765,7 @@
         ## generation-interval truncation.
         g40 = pmf(rng, 40)
         for R in (0.6, 1.0, 1.6)
-            add!("R = $R", euler_lotka_r, R, g40; perf = R == 1.6)
+            add!("R = $R", euler_lotka_r, R, g40)
         end
 
         ## Each patch's Rt from the national series and its knot deviations:

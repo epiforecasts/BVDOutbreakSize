@@ -15,6 +15,10 @@ A major version: the recurrences and convolutions run on ComposableRecurrences.j
   The hand-written kernels and their Mooncake rules are removed.
   Values and gradients match v3.3.0 to round-off, so fitted values change only by sampling noise.
   A zero-weight lag now gives `NaN` for an `Inf` input, as IEEE arithmetic does.
+- The ComposableRecurrences pin moves to `cc74265e`, and more of the package replaces code kept here (#1289).
+  The growth rate and its inverse, the seeding curve, the zone model's sums from before its grid and the reported onset total call the package.
+  `euler_lotka_sums`, `_onset_columns!` and the hand-written Mooncake rule for the growth rate are removed.
+  The calls that record a trace use the package's typed markers and read each modifier's trace by name.
 
 ### Data
 

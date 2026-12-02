@@ -63,6 +63,38 @@ end
     @test sum(I[3, 3:end]) > 0.5 * (pools[3] - sum(seeds[3, :]))
 end
 
+@testitem "patch_infections: inferred, with the promoted element type" begin
+    using BVDOutbreakSize: patch_infections, province_importation_kernel
+    using Random: Xoshiro
+
+    rng = Xoshiro(11)
+    np, n, L = 3, 30, 8
+    g = (p = rand(rng, 12) .+ 0.1; p ./ sum(p))
+    Rt = 1.2 .+ 0.2 .* rand(rng, np, n)
+    seeds = rand(rng, np, L)
+    K = province_importation_kernel()[1:np, 1:np]
+    N = fill(1.0e6, np)
+    out = @inferred patch_infections(Rt, g, seeds, K, 0.05, N)
+    @test out.infections isa Matrix{Float64}
+    @test out.importation isa Matrix{Float64}
+    @inferred patch_infections(Rt, g, seeds, K, fill(0.05, np, n), N)
+
+    ## One single-precision input promotes, on the seeded days alone too.
+    for cols in (n, 5)
+        mixed = patch_infections(
+            Float32.(Rt[:, 1:cols]), g, seeds, K, 0.05, N
+        )
+        @test mixed.infections isa Matrix{Float64}
+        @test mixed.importation isa Matrix{Float64}
+        single = patch_infections(
+            Float32.(Rt[:, 1:cols]), Float32.(g), Float32.(seeds),
+            Float32.(K), 0.05f0, Float32.(N)
+        )
+        @test single.infections isa Matrix{Float32}
+        @test single.importation isa Matrix{Float32}
+    end
+end
+
 @testitem "patch_infections: the seeds lead and arrivals follow them" begin
     using BVDOutbreakSize: patch_infections, province_importation_kernel
 
@@ -825,6 +857,7 @@ end
     :slow,
 ] setup = [PatchJointChain] begin
     using BVDOutbreakSize: ZONE_GI_NMAX
+    using Turing.DynamicPPL: returned
     chn = patch_chain
     rt_start = clamp(
         obs.n - round(Int, obs.tmrca_days) + RENEWAL_START_LEAD,
