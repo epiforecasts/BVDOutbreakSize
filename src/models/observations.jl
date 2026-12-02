@@ -1954,9 +1954,7 @@ function accumulate_occupancy(
         Flow(:bg => 0, TimeVarying(ruleout); form = Truncate());
         pools = (:unconf, :conf, :bg)
     )
-    ## The stocks start empty, as the three pools set the strata, and
-    ## every inflow is a flow, so the call takes no kernel, history or gain
-    ## and `stop` sets the number of days. The clamp floors the unconfirmed
+    ## `stop` sets the number of days. The clamp floors the unconfirmed
     ## pool when its shares pass one.
     floor_ = ComposableRecurrences.Transform(clamp, zero(T), T(Inf))
     Y = Recurrence(; modifiers = (flows, floor_))(; stop = n)
@@ -3263,14 +3261,13 @@ function onset_report_G(
         j == jn && (surv_n = surv)
     end
     δ < 0 && (surv_n = one(T))
-    return _onset_report_share(surv_n, surv)
+    return _onset_report_share(one(T) - surv_n, one(T) - surv)
 end
 
 ## Share of an onset date's eventual reports in by a delay, from the
-## survival to that delay `surv_n` and to the end of the support `surv_D`:
-## `(1 − surv_n) / (1 − surv_D)`, with the denominator floored.
-@inline _onset_report_share(surv_n, surv_D) =
-    (one(surv_n) - surv_n) / safe_rate(one(surv_D) - surv_D)
+## unnormalised delay CDF at that delay `F_n` and at the end of the support
+## `F_D`: `F_n / F_D`, with the denominator floored.
+@inline _onset_report_share(F_n, F_D) = F_n / safe_rate(F_D)
 
 """
     onset_report_F(δ, logit_h0, γ, u, grid_start, α)
@@ -3692,8 +3689,7 @@ needed here.
 
 Safe for any `as_of` and any `γ`/`alpha` length, including the degenerate
 `length(γ) < D` case, because both indices are clamped rather than assumed
-in range. An empty delay support (`D = 0`) gives zero. Reads the delay-CDF
-table [`onset_report_cdf_table`](@ref) from onset date 1 to `as_of`.
+in range. An empty delay support (`D = 0`) gives zero.
 """
 function onset_report_expected_total(
         onsets::AbstractVector,
@@ -3714,7 +3710,7 @@ function onset_report_expected_total(
     total = zero(T)
     @inbounds for u in 1:ge
         α = alpha[clamp(u - Int(grid_start) + 1, 1, na)]
-        share = F[min(t - u, D - 1) + 1, u] / safe_rate(F[D, u])
+        share = _onset_report_share(F[min(t - u, D - 1) + 1, u], F[D, u])
         total += onsets[u] * (α * share)
     end
     return total

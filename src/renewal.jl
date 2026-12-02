@@ -128,9 +128,8 @@ end
 """
 Exponential growth rate `r` implied by a reproduction number `R` and a
 generation-interval PMF `g` (indexed from lag 1): the root of the
-Euler–Lotka identity `R · Σ_s g_s e^{−r s} = 1`, from ComposableRecurrences'
-`growth` of the renewal with kernel `g` at gain `R`. `R` near zero, as from
-a depleted pool, gives a finite rate. `R = 0` has no finite root and gives
+Euler–Lotka identity `R · Σ_s g_s e^{−r s} = 1`. `R` near zero, as from a
+depleted pool, gives a finite rate. `R = 0` has no finite root and gives
 `-Inf`, as does any `R` that is not positive. Mirrors the `R_to_r` seeding
 helper in EpiAware.jl and the implied-growth initialisation in the EpiNow2
 Stan model.
@@ -144,10 +143,9 @@ end
 """
 Reproduction number `R` implied by an exponential growth rate `r` and a
 generation-interval PMF `g` (indexed from lag 1), the forward Euler–Lotka
-relation `R = 1 / Σ_s g_s e^{−r s}`, from ComposableRecurrences'
-`growth_gain`. The inverse of [`euler_lotka_r`](@ref), so a prior can be
-placed on the growth rate and the reproduction number derived from it under
-the model's generation interval.
+relation `R = 1 / Σ_s g_s e^{−r s}`. The inverse of [`euler_lotka_r`](@ref),
+so a prior can be placed on the growth rate and the reproduction number
+derived from it under the model's generation interval.
 """
 r_to_R0(r, g::AbstractVector) =
     ComposableRecurrences.growth_gain(Recurrence(g), r)
