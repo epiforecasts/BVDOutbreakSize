@@ -128,51 +128,16 @@ end
 """
 Exponential growth rate `r` implied by a reproduction number `R` and a
 generation-interval PMF `g` (indexed from lag 1): the root of the
-Euler–Lotka identity `R · Σ_s g_s e^{−r s} = 1`. Starts from the
-small-`r` approximation `r ≈ (R − 1) / (R · ḡ)` with `ḡ` the mean
-generation time, or below `R = 1` from `log(R) / ḡ`, then takes Newton
-steps on `log(R Σ_s g_s e^{−r s}) = 0` until a step is below `1e-12`, at
-most 20. That function is convex and falling in `r`, and both starts sit
-below the root, so Newton climbs to it without overshooting. The second
-start is closer as `R` falls, and the log form stays close to linear there,
-so a near-zero `R` from a depleted pool gives a finite rate. `R = 0` has no
-finite root and gives `-Inf`. Its Mooncake rule differentiates the root
-through the implicit function theorem. Mirrors the `R_to_r` seeding helper
-in EpiAware.jl and the implied-growth initialisation in the EpiNow2 Stan
-model.
+Euler–Lotka identity `R · Σ_s g_s e^{−r s} = 1`. `R` near zero, as from a
+depleted pool, gives a finite rate. `R = 0` has no finite root and gives
+`-Inf`, as does any `R` that is not positive. Mirrors the `R_to_r` seeding
+helper in EpiAware.jl and the implied-growth initialisation in the EpiNow2
+Stan model.
 """
 function euler_lotka_r(R, g::AbstractVector)
     Tp = promote_type(typeof(float(R)), eltype(g))
-    ḡ = zero(Tp)
-    @inbounds for i in eachindex(g)
-        ḡ += g[i] * i
-    end
     R > zero(R) || return Tp(-Inf)
-    r = R < one(R) ? log(R) / ḡ : (R - one(R)) / (R * ḡ)
-    for _ in 1:20
-        G, dG = euler_lotka_sums(r, g)
-        ## f(r) = log(R·G), f'(r) = −dG / G.
-        Δ = log(R * G) * G / dG
-        r += Δ
-        abs(Δ) < 1.0e-12 && break
-    end
-    return r
-end
-
-## `G = Σ_s g_s e^{−r s}` and `dG = Σ_s s g_s e^{−r s}`, with `e^{−r s}` a
-## running product of one `exp`.
-function euler_lotka_sums(r, g::AbstractVector)
-    Tp = promote_type(typeof(float(r)), eltype(g))
-    q = exp(-r)
-    e = one(Tp)
-    G = zero(Tp)
-    dG = zero(Tp)
-    @inbounds for i in eachindex(g)
-        e *= q
-        G += g[i] * e
-        dG += g[i] * i * e
-    end
-    return G, dG
+    return ComposableRecurrences.growth(Recurrence(g), R).rate
 end
 
 """
@@ -180,21 +145,10 @@ Reproduction number `R` implied by an exponential growth rate `r` and a
 generation-interval PMF `g` (indexed from lag 1), the forward Euler–Lotka
 relation `R = 1 / Σ_s g_s e^{−r s}`. The inverse of [`euler_lotka_r`](@ref),
 so a prior can be placed on the growth rate and the reproduction number
-derived from it under the model's generation interval. `e^{−r s}` is a
-running product of one `exp`, so the gradient tapes one `exp`, not one per
-lag.
+derived from it under the model's generation interval.
 """
-function r_to_R0(r, g::AbstractVector)
-    Tp = promote_type(typeof(float(r)), eltype(g))
-    q = exp(-r)
-    e = one(Tp)
-    G = zero(Tp)
-    @inbounds for i in eachindex(g)
-        e *= q
-        G += g[i] * e
-    end
-    return one(Tp) / G
-end
+r_to_R0(r, g::AbstractVector) =
+    ComposableRecurrences.growth_gain(Recurrence(g), r)
 
 """
 Doubling time `log(2) / r` implied by an exponential growth rate `r`.
@@ -212,14 +166,7 @@ EpiNow2 and EpiAware.jl. Placing the whole seed on a single day instead
 injects a transient the renewal recursion has to relax away from. Returns a
 length-`len` vector whose element type follows `I0` and `r`.
 """
-function seed_infections(I0, r, len::Integer)
-    Tp = promote_type(typeof(float(I0)), typeof(float(r)))
-    seed = Vector{Tp}(undef, len)
-    @inbounds for j in 1:len
-        seed[j] = I0 * exp(r * (j - len))
-    end
-    return seed
-end
+seed_infections(I0, r, len::Integer) = exponential_history(I0, r, len)
 
 """
 Renewal-start seed magnitude for the two-phase renewal: the daily infection
@@ -411,23 +358,18 @@ function patch_infections(
     K = size(importation_kernel, 1) == np ? importation_kernel :
         importation_kernel[1:np, 1:np]
     pool0 = [_pool_after_seed(N[p], view(seeds_matrix, p, :)) for p in 1:np]
-    modifiers = (
-        Redistribute(K, epsilon),
-        Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
+    modifiers = (;
+        importation = Redistribute(K, epsilon),
+        depletion = Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
     )
     renewal = Recurrence(g; modifiers)
-    ## `record` as a `Val` lets the return type infer from the argument
-    ## types alone, which under Mooncake halves the call's allocations; the
-    ## asserts keep the result typed for the read-out.
     ## With the history joined, the run starts with the seeds and the
     ## arrivals are zero over them.
     (; y, trace) = renewal(
         Rt_matrix; history = seeds_matrix, start = L + 1,
-        record = Val((:trace,)), include_history = true
+        record = Trace(), include_history = true
     )
-    infections = convert(Matrix{Tp}, y)::Matrix{Tp}
-    importation = convert(Matrix{Tp}, first(trace.modifiers))::Matrix{Tp}
-    return (; infections, importation)
+    return (; infections = y, trace.importation)
 end
 
 """

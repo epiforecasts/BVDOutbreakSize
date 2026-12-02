@@ -5,11 +5,11 @@ using LinearAlgebra: cholesky, Symmetric, I, Diagonal, diag,
     issuccess, LowerTriangular, dot, BLAS
 using ComposableRecurrences: ComposableRecurrences, Recurrence, Convolution,
     PerStratum, TimeVarying, Primary, Depletion, Redistribute,
-    Allocate, Flow, Share, Split, Truncate, Derived, Survival,
-    kernel_weights, delay_masses, window_sums, Normalised, Increments,
-    pressure
+    Allocate, Flow, Share, Split, Truncate, Derived, Survival, Pressure,
+    Trace, kernel_weights, delay_masses, window_sums, Normalised, Increments,
+    exponential_history, pressure
 ## Loaded for ComposableRecurrences' dual-number extension, which takes the
-## local derivatives of the occupancy balance's `Derived` flows.
+## local derivatives of `Derived` parameters.
 using ForwardDiff: ForwardDiff
 using TOML: TOML
 using Printf: Printf

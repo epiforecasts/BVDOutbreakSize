@@ -1937,13 +1937,14 @@ function accumulate_occupancy(
     ## previous day's confirmed share, and a pool's overshoot below zero is
     ## charged to the other one, which is where the balance's clamps act.
     hz = TimeVarying(conf_hazard)
+    ## The hazard is a rate times a borrowed hazard and the abscond rate's
+    ## prior has no upper bound, so either can pass one: the shares are
+    ## unbounded.
+    share = Share(; bounded = false)
     flows = Depletion(
-        ## The hazard is a rate times a borrowed hazard and the abscond
-        ## rate's prior has no upper bound, so either can pass one; as a
-        ## `Derived` a share is not checked against one.
-        Flow(:unconf => :conf, Derived(identity, hz); form = Share()),
-        Flow(:unconf => 0, Derived(identity, κ); form = Share()),
-        Flow(:bg => 0, Derived(identity, κ); form = Share()),
+        Flow(:unconf => :conf, hz; form = share),
+        Flow(:unconf => 0, κ; form = share),
+        Flow(:bg => 0, κ; form = share),
         Flow(0 => :unconf, TimeVarying(A_bvd); form = Truncate()),
         Flow(0 => :bg, TimeVarying(A_bg); form = Truncate()),
         Flow(
@@ -1953,13 +1954,10 @@ function accumulate_occupancy(
         Flow(:bg => 0, TimeVarying(ruleout); form = Truncate());
         pools = (:unconf, :conf, :bg)
     )
-    ## The stocks start empty and every inflow is a flow, so the call takes
-    ## no gain and `stop` sets the number of days. The clamp floors the
-    ## unconfirmed pool when its shares pass one.
+    ## `stop` sets the number of days. The clamp floors the unconfirmed
+    ## pool when its shares pass one.
     floor_ = ComposableRecurrences.Transform(clamp, zero(T), T(Inf))
-    Y = Recurrence([true]; modifiers = (flows, floor_))(;
-        history = zeros(T, 3, 1), stop = n
-    )
+    Y = Recurrence(; modifiers = (flows, floor_))(; stop = n)
     return occupancy_outputs(Y, κ)
 end
 
@@ -3263,16 +3261,13 @@ function onset_report_G(
         j == jn && (surv_n = surv)
     end
     δ < 0 && (surv_n = one(T))
-    return _onset_report_share(surv_n, surv)
+    return _onset_report_share(one(T) - surv_n, one(T) - surv)
 end
 
 ## Share of an onset date's eventual reports in by a delay, from the
-## survival to that delay `surv_n` and to the end of the support `surv_D`:
-## `(1 − surv_n) / (1 − surv_D)`, with the denominator floored.
-## [`onset_report_G`](@ref) and [`onset_report_expected_total`](@ref) both
-## call it.
-@inline _onset_report_share(surv_n, surv_D) =
-    (one(surv_n) - surv_n) / safe_rate(one(surv_D) - surv_D)
+## unnormalised delay CDF at that delay `F_n` and at the end of the support
+## `F_D`: `F_n / F_D`, with the denominator floored.
+@inline _onset_report_share(F_n, F_D) = F_n / safe_rate(F_D)
 
 """
     onset_report_F(δ, logit_h0, γ, u, grid_start, α)
@@ -3363,32 +3358,6 @@ function onset_report_cdf_table(
 end
 
 _logistic_sum(a, b) = logistic(a + b)
-
-## The survival recurrence of each onset date's delay column, as
-## `onset_report_expected_total` walks it (`onset_report_cdf_table` takes the
-## same columns through the package). Column `k` is onset date
-## `u_lo + k - 1`: `S[j + 1, k]` is the
-## survival product up to and including delay `j`, and, unless `H` is
-## `nothing`, `H[j + 1, k]` is that delay's hazard.
-function _onset_columns!(
-        H::Union{Nothing, AbstractMatrix}, S::AbstractMatrix,
-        logit_h0::AbstractVector, γ::AbstractVector, grid_start::Integer,
-        u_lo::Integer
-    )
-    ng = length(γ)
-    T = eltype(S)
-    @inbounds for k in axes(S, 2)
-        u = Int(u_lo) + k - 1
-        surv = one(T)
-        for j in axes(S, 1)
-            hj = logistic(logit_h0[j] + γ[clamp(u + j - grid_start, 1, ng)])
-            surv *= (one(T) - hj)
-            S[j, k] = surv
-            H === nothing || (H[j, k] = hj)
-        end
-    end
-    return nothing
-end
 
 """
     onset_report_anchor(logit_h0, γ, u, grid_start, a)
@@ -3720,8 +3689,7 @@ needed here.
 
 Safe for any `as_of` and any `γ`/`alpha` length, including the degenerate
 `length(γ) < D` case, because both indices are clamped rather than assumed
-in range. An empty delay support (`D = 0`) gives zero. Pure, top-level,
-single indexed loop.
+in range. An empty delay support (`D = 0`) gives zero.
 """
 function onset_report_expected_total(
         onsets::AbstractVector,
@@ -3735,13 +3703,14 @@ function onset_report_expected_total(
     D == 0 && return zero(T)
     t = Int(as_of)
     ge = max(min(t, length(onsets)), 0)
-    S = Matrix{T}(undef, D, ge)
-    _onset_columns!(nothing, S, logit_h0, γ, grid_start, 1)
+    ## Column `u` holds onset date `u`'s reported share by each delay,
+    ## before it is normalised by its last entry.
+    F = onset_report_cdf_table(logit_h0, γ, grid_start, 1, ge)
     na = length(alpha)
     total = zero(T)
     @inbounds for u in 1:ge
         α = alpha[clamp(u - Int(grid_start) + 1, 1, na)]
-        share = _onset_report_share(S[min(t - u, D - 1) + 1, u], S[D, u])
+        share = _onset_report_share(F[min(t - u, D - 1) + 1, u], F[D, u])
         total += onsets[u] * (α * share)
     end
     return total
