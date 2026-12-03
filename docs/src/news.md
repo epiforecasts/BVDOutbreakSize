@@ -7,7 +7,7 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 Changes since v3.3.0.
 
-A major version: the recurrences and convolutions run on ComposableRecurrences.jl, and the data run to SitRep 199.
+A major version: the recurrences and convolutions run on ComposableRecurrences.jl, and the data run to SitRep 200.
 
 ### Infrastructure
 
@@ -22,9 +22,10 @@ A major version: the recurrences and convolutions run on ComposableRecurrences.j
 
 ### Data
 
-- The model cut-off advances from SitRep 194 (24 November) to SitRep 199 (29 November) (#1281).
-  SitReps 195 to 199 print no symptom-onset figure (#1262).
+- The model cut-off advances from SitRep 194 (24 November) to SitRep 200 (30 November) (#1281).
+  SitReps 195 to 200 print no symptom-onset figure (#1262).
   The isolation tile of SitRep 199 is left out, as on SitReps 179 and 180, since it sits below its province paragraphs.
+  SitRep 200's Haut-Uélé care paragraph repeats SitRep 199's and is left out of the province care blocks.
   Fitted values change with the new data.
 
 ### Fixed
