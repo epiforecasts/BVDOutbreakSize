@@ -2343,8 +2343,9 @@ function _reconstruct_rt_effective(
     for i in eachindex(gi_mean)
         total = sum(daily[p][i] for p in 1:np)
         g = returned(gi, (; gi_mean = gi_mean[i], gi_sd = gi_sd[i])).g
+        path = implied_national_Rt(total, g)
         for d in start:n
-            rt[i, d] = implied_national_Rt_at(total, g, d)
+            rt[i, d] = path[d]
         end
     end
     return rt

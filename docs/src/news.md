@@ -19,6 +19,8 @@ A major version: the recurrences and convolutions run on ComposableRecurrences.j
   The growth rate and its inverse, the seeding curve, the zone model's sums from before its grid and the reported onset total call the package.
   `euler_lotka_sums`, `_onset_columns!` and the hand-written Mooncake rule for the growth rate are removed.
   The calls that record a trace use the package's typed markers and read each modifier's trace by name.
+- The implied national reproduction-number trajectory takes its denominator from one ComposableRecurrences `Convolution` on lags 1 onwards, so the national Rt plots and the forecast Rt share one implementation (#1285).
+  The cut-off `R_T` keeps its single-day sum, and the values are unchanged.
 
 ### Data
 

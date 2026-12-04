@@ -885,10 +885,8 @@ trajectory by inverting the renewal equation:
     Rt_national(t) = I_total(t) / sum_s I_total(t-s) * g_s
 
 This reconstructs what a single-patch model would estimate as the national
-Rt from the aggregated infection count. The first day is set to zero (no
-prior infections to divide by). Days where the force of infection is zero
-(no prior infections) also return zero. AD-transparent under Mooncake
-(only arithmetic and `@inbounds` loops).
+Rt from the aggregated infection count. The first day, and any day whose
+force of infection is zero, returns zero.
 
 A model that needs the reproduction number on one day only should call
 [`implied_national_Rt_at`](@ref), which this is the trajectory form of.
@@ -897,13 +895,12 @@ function implied_national_Rt(
         infections_total::AbstractVector,
         g::AbstractVector
     )
-    n = length(infections_total)
     Tp = promote_type(eltype(infections_total), eltype(g))
-    Rt = zeros(Tp, n)
-    for t in 2:n
-        Rt[t] = implied_national_Rt_at(infections_total, g, t)
-    end
-    return Rt
+    force = Convolution(g; lags = 1:length(g))(infections_total)
+    return Tp[
+        f > zero(f) ? safe_rate(i) / f : zero(Tp)
+            for (i, f) in zip(infections_total, force)
+    ]
 end
 
 """
