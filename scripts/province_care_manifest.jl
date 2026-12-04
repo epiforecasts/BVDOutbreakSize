@@ -116,6 +116,11 @@ const STALE = Dict(
     ## Sud-Ubangi's census sentence repeats SitRep 196's word for word (6
     ## suspects, 2 a Zongo et 4 a Mbaya) with no flows printed on either.
     (197, "sud_ubangi") => "word-for-word repeat of SitRep 196's census",
+    ## Haut-Uélé's paragraph repeats SitRep 199's 14 admissions, 0 sortie and
+    ## 0 décès, its 43, 45 and 41 % rates and its meals (74 patients, 77 PPL,
+    ## 51 accompagnants); only the census changes, to 18 (11 suspects et 7
+    ## confirmés), which 53 + 14 - 0 does not give.
+    (200, "haut_uele") => "SitRep 199's paragraph repeated with a new census of 18",
 )
 const MISPRINTED = Dict(
     (164, "nord_kivu", :admissions_24h) =>

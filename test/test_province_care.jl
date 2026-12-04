@@ -940,10 +940,14 @@ end
     @test !("2026-11-11" in string.(adm["dates"]))
     ## STALE and MISPRINTED hold these censuses out of the occupancy block:
     ## SitRep 192 Ituri and SitRep 195 Sud-Ubangi (MISPRINTED), SitRep 197
-    ## Sud-Ubangi (STALE) and SitRep 197 Haut-Uélé (MISPRINTED).
+    ## Sud-Ubangi (STALE), SitRep 197 Haut-Uélé (MISPRINTED) and SitRep 200
+    ## Haut-Uélé (STALE).
     occ = manifest["province_isolation_history"]
     @test !("2026-11-22" in string.(occ["ituri"]["dates"]))
     @test !("2026-11-25" in string.(occ["sud_ubangi"]["dates"]))
     @test !("2026-11-27" in string.(occ["sud_ubangi"]["dates"]))
     @test !("2026-11-27" in string.(occ["haut_uele"]["dates"]))
+    @test !("2026-11-30" in string.(occ["haut_uele"]["dates"]))
+    ## STALE leaves the whole paragraph out, so its admissions go too.
+    @test !("2026-11-30" in string.(manifest["province_admissions_history"]["haut_uele"]["dates"]))
 end
