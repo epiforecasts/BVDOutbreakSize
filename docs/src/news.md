@@ -3,6 +3,17 @@
 Release notes for BVDOutbreakSize.
 Major versions of the report are kept as [GitHub Releases](https://github.com/epiforecasts/BVDOutbreakSize/releases); each push to `main` also republishes the rendered analysis and the `output/` artifacts.
 
+## Unreleased
+
+### Infrastructure
+
+- The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).
+- The minimum Julia version is now 1.12, as ComposableRecurrences now requires it.
+  The oldest-Julia test cell and the downgrade job run on 1.12.
+- The lower compat bounds of ADTypes, CairoMakie, DataFrames, Distributions, FlexiChains, ForwardDiff and LogDensityProblems rise to those the test environment already requires.
+  On Julia 1.12 Pkg applies the workspace's compat bounds together, so the downgrade job could not resolve the lower ones.
+- Two tests look up a draw's variables by `@varname` rather than by symbol, as DynamicPPL 0.41 and 0.42, which the Turing floor admits, take only the former.
+
 ## v4.0.0
 
 Changes since v3.3.0.

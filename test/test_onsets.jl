@@ -980,7 +980,7 @@ end
     ## `z_h0`. With `σ_h0 ~ N⁺(0, 1)`, `E[σ_h0²] = 1` and the deviations
     ## have covariance `I - J / D`.
     using BVDOutbreakSize: onset_report_hazard_model, sum_to_zero_basis
-    using Turing: returned
+    using Turing: returned, @varname
     using Random: MersenneTwister
     using Statistics: cov
 
@@ -988,10 +988,11 @@ end
     model = onset_report_hazard_model(1, 1; D)
     rng = MersenneTwister(20261005)
     draw = rand(rng, model)
-    @test haskey(draw, :y_h0)
-    @test !haskey(draw, :z_h0)
+    @test haskey(draw, @varname(y_h0))
+    @test !haskey(draw, @varname(z_h0))
     out = returned(model, draw)
-    @test out.logit_h0 ≈ draw[:η0] .+ sum_to_zero_basis(D) * draw[:y_h0]
+    @test out.logit_h0 ≈ draw[@varname(η0)] .+
+        sum_to_zero_basis(D) * draw[@varname(y_h0)]
 
     dev = reduce(
         hcat,

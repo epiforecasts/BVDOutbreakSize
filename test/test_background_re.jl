@@ -79,21 +79,21 @@ end
 
 @testitem "background_walk_model samples knot steps, not standard z" begin
     using BVDOutbreakSize: background_walk_model
-    using Turing: returned
+    using Turing: returned, @varname
     using Random: MersenneTwister
 
     ## The centred default draws `steps` at `Normal(0, σ_rw)`. The
     ## non-centred form draws a standard `z` and rescales it. The sampled
     ## coordinates are what differ, so the variable names are the check.
     c = rand(MersenneTwister(3), background_walk_model(40, 0.2; onset = 5))
-    @test haskey(c, :steps)
-    @test !haskey(c, :z)
+    @test haskey(c, @varname(steps))
+    @test !haskey(c, @varname(z))
     nc = rand(
         MersenneTwister(3),
         background_walk_model(40, 0.2; onset = 5, centred = false)
     )
-    @test haskey(nc, :z)
-    @test !haskey(nc, :steps)
+    @test haskey(nc, @varname(z))
+    @test !haskey(nc, @varname(steps))
 end
 
 @testitem "background_walk_model centred and non-centred share a prior" tags = [
