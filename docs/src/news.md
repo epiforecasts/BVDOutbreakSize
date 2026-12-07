@@ -3,6 +3,14 @@
 Release notes for BVDOutbreakSize.
 Major versions of the report are kept as [GitHub Releases](https://github.com/epiforecasts/BVDOutbreakSize/releases); each push to `main` also republishes the rendered analysis and the `output/` artifacts.
 
+## Unreleased
+
+### Infrastructure
+
+- The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).
+- The minimum Julia version is now 1.12, as ComposableRecurrences now requires it.
+  The oldest-Julia test cell and the downgrade job run on 1.12.
+
 ## v4.0.0
 
 Changes since v3.3.0.
