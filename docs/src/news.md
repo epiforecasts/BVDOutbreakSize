@@ -14,6 +14,13 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   On Julia 1.12 Pkg applies the workspace's compat bounds together, so the downgrade job could not resolve the lower ones.
 - Two tests look up a draw's variables by `@varname` rather than by symbol, as DynamicPPL 0.41 and 0.42, which the Turing floor admits, take only the former.
 
+### Data
+
+- The model cut-off advances from SitRep 200 (30 November) to SitRep 205 (5 December) (#1294, #1296).
+  SitReps 201 to 205 print no symptom-onset figure.
+  The isolation tile of SitRep 203 is left out, since it sits below its province paragraphs.
+  Fitted values change with the new data.
+
 ## v4.0.0
 
 Changes since v3.3.0.
