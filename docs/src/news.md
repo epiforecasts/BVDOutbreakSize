@@ -16,7 +16,7 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ### Data
 
-- The model cut-off advances from SitRep 200 (30 November) to SitRep 212 (12 December) (#1294, #1296, #PRNUM).
+- The model cut-off advances from SitRep 200 (30 November) to SitRep 212 (12 December) (#1294, #1296, #1302).
   SitReps 201 to 212 print no symptom-onset figure.
   SitRep 212's laboratory day is left out, since its bullets carry the editors' working notes.
   The isolation tile of SitRep 203 is left out, since it sits below its province paragraphs.
