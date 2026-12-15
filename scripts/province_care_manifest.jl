@@ -121,6 +121,9 @@ const STALE = Dict(
     ## 51 accompagnants); only the census changes, to 18 (11 suspects et 7
     ## confirmés), which 53 + 14 - 0 does not give.
     (200, "haut_uele") => "SitRep 199's paragraph repeated with a new census of 18",
+    ## Sud-Ubangi's paragraph repeats SitRep 205's word for word (6 suspects,
+    ## 5 a Mbaya et 1 decharge a Gemena, 10 % (6/60), 20 % (6/30)).
+    (207, "sud_ubangi") => "word-for-word repeat of SitRep 205",
 )
 const MISPRINTED = Dict(
     (164, "nord_kivu", :admissions_24h) =>
