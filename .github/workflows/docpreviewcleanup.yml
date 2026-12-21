@@ -9,5 +9,5 @@ permissions:
 
 jobs:
   doc-preview-cleanup:
-    uses: EpiAware/.github/.github/workflows/docs-preview-cleanup.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    uses: EpiAware/.github/.github/workflows/docs-preview-cleanup.yml@64c65ea48626b1b47364f1ac10f202c806b2b55e
     secrets: inherit  # pragma: allowlist secret
