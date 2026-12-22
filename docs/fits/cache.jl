@@ -42,6 +42,26 @@ function file_sha256(path::AbstractString)
 end
 
 """
+    other_parent(key, cache_dir) -> Union{Nothing, NTuple{3, String}}
+
+The fit id, the parent label in `key` and the parent label of a cached fit
+that differs from `key` only in its parent, or `nothing` when there is no such
+fit or `key` names no parent. A label is `<parent id>-<digest>`, the last
+`__` part of a dependent fit's key.
+"""
+function other_parent(key::AbstractString, cache_dir::AbstractString)
+    parts = split(key, "__")
+    length(parts) == 3 || return nothing
+    id, hash, wanted = String.(parts)
+    prefix = string(id, "__", hash, "__")
+    for f in readdir(cache_dir)
+        startswith(f, prefix) && endswith(f, ".jls") || continue
+        return id, wanted, String(chopsuffix(chopprefix(f, prefix), ".jls"))
+    end
+    return nothing
+end
+
+"""
     _is_excluded(rel, exclude) -> Bool
 
 Whether the path `rel`, relative to the directory being hashed, is covered by
@@ -137,7 +157,8 @@ in the job log rather than silent.
 loads every fit that the per-fit CI matrix already produced, so a miss there
 means the render is looking in the wrong cache directory (or asking for a fit
 the matrix never made) — a bug that should fail in seconds naming the key and
-the directory, not silently refit the whole report for hours.
+the directory, not silently refit the whole report for hours. A cached fit made
+from another parent fit gets an error naming both parents.
 """
 function fit_or_load(
         key::AbstractString, thunk;
@@ -150,6 +171,13 @@ function fit_or_load(
         return repair_chain_keys(deserialize(path))
     end
     if strict && !refit
+        other = other_parent(key, cache_dir)
+        other === nothing || error(
+            "fit cache MISMATCH: the `$(other[1])` fit in $cache_dir was " *
+                "made from $(other[3]), but the parent fit there is " *
+                "$(other[2]). Run `$(other[1])` again from this parent, or " *
+                "collect the parent it was made from."
+        )
         error(
             "fit cache MISS for key $key in $cache_dir — expected this fit " *
                 "to have been produced by the CI fit matrix and downloaded here. " *

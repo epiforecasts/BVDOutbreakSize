@@ -176,6 +176,10 @@ Fits are cached under `logs/fit_cache`, keyed on a content hash.
 - Every file under `data/` except those named in `FIT_DATA_EXCLUDE`.
 - The cache schema version and the sampler settings, `joint_sampler_args()`, which every fit shares.
 
+The health-zone fits `local` and `local_frozen_validation` are made from the draws of another fit, `joint` and `frozen_validation`.
+Their keys also hold a digest of that fit's file, so they are refitted when it is.
+A page that finds a zone fit made from another parent stops and names both.
+
 Any edit to one of those files, a comment included, changes the key for every fit.
 In CI that is a cold refit of every model, which takes hours.
 Plotting, summary and reporting code sits outside the key, so a report change reuses the cached fits.

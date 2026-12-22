@@ -94,14 +94,31 @@ function fit_content_hash(; chains::Integer = 2, sampler::NamedTuple = (;))
     )
 end
 
+## The fit each health-zone fit is melded from. Its draws are an input to the
+## zone fit, so they are part of the zone fit's key.
+const FIT_PARENTS = Dict(
+    "local" => "joint", "local_frozen_validation" => "frozen_validation"
+)
+
 """
 Content-addressed cache key for fit `id`. Every fit samples at
 `joint_sampler_args()` and is keyed on it, so a run with the `BVD_JOINT_*`
 overrides set writes its own cache entry for every fit.
+
+A fit in `FIT_PARENTS` adds `__<parent id>-<digest>`, with the digest of the
+parent's file in `cache_dir`, or `absent` when it is not there. A parent that
+is refitted under the same content hash therefore gives a new key.
+`docs.yml` takes the same digest for the Actions cache key.
 """
-function fit_key(id; chains::Integer = 2)
+function fit_key(
+        id; chains::Integer = 2, cache_dir::AbstractString = fit_cache_dir()
+    )
     sampler = joint_sampler_args()
-    return string(id, "__", fit_content_hash(; chains, sampler))
+    key = string(id, "__", fit_content_hash(; chains, sampler))
+    haskey(FIT_PARENTS, id) || return key
+    parent = FIT_PARENTS[id]
+    file = joinpath(cache_dir, fit_key(parent; chains) * ".jls")
+    return string(key, "__", parent, "-", first(file_sha256(file), 16))
 end
 
 """
@@ -741,22 +758,18 @@ function build_fit_specs(
             callback = fit_callback(name)
         )
     end
-    ## A dependent key shares the parent's content hash and moves with the
-    ## joint's sampler overrides, but says nothing
-    ## about the parent chain's bytes, so a parent refit under an unchanged
-    ## key pairs with the zone chain already cached against the old parent.
     push!(
         specs,
         ## The health-zone fit on the current data, melded from the headline.
         (;
-            id = "local", kind = :chain, needs = ["joint"],
+            id = "local", kind = :chain, needs = [FIT_PARENTS["local"]],
             thunk = () -> fit_zone_from(load_parent("joint"), obs, "local"),
         ),
         ## The same fit melded from the validation joint, on the observations
         ## that joint was fitted to, returned in the frozen shape.
         (;
             id = "local_frozen_validation", kind = :frozen,
-            needs = ["frozen_validation"],
+            needs = [FIT_PARENTS["local_frozen_validation"]],
             thunk = () -> begin
                 parent = load_parent("frozen_validation")
                 chn = fit_zone_from(
