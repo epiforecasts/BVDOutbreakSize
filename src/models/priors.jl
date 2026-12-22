@@ -3,7 +3,7 @@
 # of the generative process — a single prior, a delay, the reproduction
 # number, the generating infection process, or the onset staging — so it
 # can be reused across composers without duplication. Delays are sampled
-# from priors and discretised with CensoredDistributions. Nothing is fixed.
+# from priors and discretised by `discretise_censored`. Nothing is fixed.
 
 ## `f(args...)` with no derivative passed back through it. Wraps work a
 ## submodel returns that reaches only `:=` quantities the fit reports, never

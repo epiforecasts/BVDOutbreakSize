@@ -247,7 +247,7 @@ MarkdownTable(vintage_table) #hide
 #
 # The model is built from Turing [ge2018turing](@cite) submodels, one for each part of the generative process.
 # We describe them in generative order, with each submodel's source in a collapsible block beneath its prose.
-# The implementation uses Mooncake [mooncake_jl](@cite) reverse-mode automatic differentiation, CensoredDistributions for delay discretisation, FlexiChains for chain handling, and PairPlots [pairplots_jl](@cite) with AlgebraOfGraphics [danisch2021makie](@cite) for the figures.
+# The implementation uses Mooncake [mooncake_jl](@cite) reverse-mode automatic differentiation, CensoredDistributions and ConvolvedDistributions for delay discretisation, FlexiChains for chain handling, and PairPlots [pairplots_jl](@cite) with AlgebraOfGraphics [danisch2021makie](@cite) for the figures.
 
 #md # ```@raw html
 #md # <figure class="bvd-figure">

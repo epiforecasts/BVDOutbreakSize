@@ -10,9 +10,13 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 - The negative binomial count streams score each count from its dispersion and mean rather than from a success probability.
   An expected count on its floor with cases observed now has the right density and gradient (#1298, #1299).
   Other values are unchanged to rounding.
+- A Gamma delay narrow enough for its gamma function to overflow, with a shape above about 125, keeps its own daily weights rather than taking the uniform fallback (#1297).
+  Other delays are unchanged to rounding.
 
 ### Infrastructure
 
+- CensoredDistributions, ComposableRecurrences and ConvolvedDistributions are pinned to development commits ahead of their 0.3, 0.3 and 0.5 releases.
+  The delay discretisation takes its censored CDFs from ConvolvedDistributions.
 - The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).
 - The minimum Julia version is now 1.12, as ComposableRecurrences now requires it.
   The oldest-Julia test cell and the downgrade job run on 1.12.

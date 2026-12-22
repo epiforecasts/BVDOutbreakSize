@@ -24,7 +24,7 @@ end
 end
 
 @testitem "discretise_censored: matches the double-interval-censored pdf" begin
-    using Distributions: Gamma, Weibull, Exponential, LogNormal, pdf
+    using Distributions: Gamma, Weibull, Exponential, LogNormal, Uniform, pdf
     using CensoredDistributions: double_interval_censored
     using BVDOutbreakSize: discretise_censored, lognormal_meansd
 
@@ -32,7 +32,7 @@ end
     ## distribution truncated at `nmax`, one lag at a time.
     function pmf_pdf_loop(dist, nmax)
         dic = double_interval_censored(
-            dist; interval = 1.0,
+            dist, Uniform(0.0, 1.0); interval = 1.0,
             upper = float(nmax)
         )
         raw = [pdf(dic, float(d)) for d in 0:nmax]
@@ -65,6 +65,21 @@ end
     ## All the mass sits far beyond `nmax`, so every boundary CDF is zero.
     for dist in (LogNormal(50.0, 0.1), Gamma(1.0e4, 1.0))
         @test discretise_censored(dist, 10) == fill(1 / 11, 11)
+    end
+end
+
+@testitem "discretise_censored: a narrow Gamma delay keeps its mean" begin
+    using Distributions: Gamma
+    using BVDOutbreakSize: discretise_censored
+
+    ## At these shapes `Γ(shape + 1)` and the powers beside it overflow
+    ## unless the CDF is taken in logs.
+    for sd in (1.35, 1.0, 0.3)
+        d = Gamma((15.3 / sd)^2, sd^2 / 15.3)
+        pmf = discretise_censored(d, 40)
+        ## A uniform primary event and the daily floor cancel in the mean.
+        @test sum((0:40) .* pmf) ≈ 15.3 rtol = 1.0e-6
+        @test count(>(1.0e-3), pmf) < 20
     end
 end
 

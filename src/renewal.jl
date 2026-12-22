@@ -53,24 +53,10 @@ end
 const _AnalyticalDelay = Union{Gamma, LogNormal, Distributions.Weibull}
 
 ## Primary-censored CDF `F₊(b)` at the boundaries `b = 1, …, nmax`, with a
-## `Uniform(0, 1)` primary event.
-##
-## For the analytical delays `F₊(b) = H(b) − H(b − 1)`, where
-## `H(t) = t·F(t) − M(t)` and `M` is the delay's partial first moment. The
-## analytical CDF under a `Uniform(0, t)` primary, evaluated at `t`, is
-## `H(t) / t`, so each `H` costs one delay-CDF endpoint and each boundary
-## reuses its neighbour's.
+## `Uniform(0, 1)` primary event. For the analytical delays each boundary
+## costs one delay CDF, since ConvolvedDistributions reuses its neighbour's.
 function _primary_censored_cdfs(dist::_AnalyticalDelay, nmax::Integer)
-    solver = AnalyticalSolver()
-    pc = Vector{float(Distributions.partype(dist))}(undef, nmax)
-    H_prev = zero(eltype(pc))
-    for i in 1:nmax
-        t = float(i)
-        H = t * primarycensored_cdf(dist, Uniform(zero(t), t), t, solver)
-        pc[i] = H - H_prev
-        H_prev = H
-    end
-    return pc
+    return uniform_window_cdf(dist, Uniform(0.0, 1.0), 1.0:nmax)
 end
 
 function _primary_censored_cdfs(dist, nmax::Integer)
