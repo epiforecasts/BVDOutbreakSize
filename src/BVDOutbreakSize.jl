@@ -34,7 +34,7 @@ import Distributions
 using Distributions: Distribution, pdf, cdf, logpdf, Poisson,
     NegativeBinomial, BetaBinomial, Binomial, Normal,
     LogNormal, Beta, Chi,
-    Gamma, TDist, Uniform, truncated, censored, product_distribution,
+    Gamma, TDist, truncated, censored, product_distribution,
     Dirichlet, Multinomial, DiscreteUniform
 ## Loaded for ComposableRecurrences' extension, which censors a delay to
 ## daily masses.
