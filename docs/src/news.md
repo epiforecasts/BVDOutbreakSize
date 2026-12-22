@@ -18,6 +18,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 - CensoredDistributions and ComposableRecurrences are pinned to development commits ahead of their 0.3 releases.
   The delay discretisation takes its daily masses from ComposableRecurrences.
   The zone model reads its imports from the recurrence, and `zone_mixed_outputs` is removed.
+- Turing is limited to 0.46 for the refit that follows this change, so that the sampler stays the same.
+  The limit is temporary.
 - The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).
 - The minimum Julia version is now 1.12, as ComposableRecurrences now requires it.
   The oldest-Julia test cell and the downgrade job run on 1.12.
