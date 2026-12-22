@@ -36,6 +36,31 @@ end
     @test 0 < succprob(d) < 1
 end
 
+@testitem "negative binomial logpdf holds at a floored mean" begin
+    using BVDOutbreakSize: SafeNegBinomial, NegBinomialVector
+    using Distributions: NegativeBinomial, logpdf
+    using SpecialFunctions: loggamma
+
+    ## The log density from its formula, in extended precision.
+    function exact(k, m, x)
+        k, m = big(k), big(m)
+        return loggamma(k + x) - loggamma(k) - loggamma(big(x) + 1) +
+            k * log(k / (k + m)) + x * log(m / (k + m))
+    end
+    for k in (0.2, 0.6, 1.1, 2.17, 8.3), x in (0, 3, 100)
+        @test logpdf(SafeNegBinomial(k, 0.0), x) ≈ exact(k, eps(), x)
+    end
+    @test logpdf(NegBinomialVector(0.6, [0.0, 4.0]), [100, 7]) ≈
+        exact(0.6, eps(), 100) + exact(0.6, 4.0, 7)
+    ## Away from the floor it is the `NegativeBinomial` density.
+    for k in (0.3, 6.5, 400.0), m in (0.2, 12.0, 900.0), x in (0, 5, 800)
+        @test logpdf(SafeNegBinomial(k, m), x) ≈
+            logpdf(NegativeBinomial(k, k / (k + m)), x)
+    end
+    @test logpdf(SafeNegBinomial(2.0, 3.0), -1) == -Inf
+    @test logpdf(SafeNegBinomial(2.0, 3.0), 1.5) == -Inf
+end
+
 @testitem "summed NegativeBinomial likelihoods match one term per count" begin
     using BVDOutbreakSize: safe_nbinomial, safe_rate,
         vintage_increments_model, censored_occupancy_model, NegBinomialVector

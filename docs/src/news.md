@@ -5,6 +5,12 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ## Unreleased
 
+### Model
+
+- The negative binomial count streams score each count from its dispersion and mean rather than from a success probability.
+  An expected count on its floor with cases observed now has the right density and gradient (#1298, #1299).
+  Other values are unchanged to rounding.
+
 ### Infrastructure
 
 - The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).

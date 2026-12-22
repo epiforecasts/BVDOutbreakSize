@@ -632,37 +632,33 @@ end
 # fdata and accumulated in place, and the cotangent of a scalar field goes
 # back in its rdata.
 
-## `logpdf(NegBinomialVector(k, μ), x)` in one pass. With `r = k` and
-## `p = r / (r + μ)` each count `x` contributes
+## `logpdf(NegBinomialVector(k, μ), x)` in one pass. Each count `x` of mean
+## `m` contributes
 ##
-##     ∂ℓ/∂r = log p + ψ(r + x) − ψ(r),    ∂ℓ/∂p = r / p − x / (1 − p),
+##     ∂ℓ/∂k = ψ(k + x) − ψ(k) − log(1 + m / k) + (m − x) / (k + m),
+##     ∂ℓ/∂m = k (x − m) / (m (k + m)).
 ##
-## chained through `p` to `μ` and `k`. The guards are the ones `safe_rate`
-## and `safe_nbinomial` apply: a floored `k` or `μ`, or a clamped `p`,
-## passes no derivative. A term that is not finite adds none either.
+## The guards are `SafeNegBinomial`'s: a floored `k` or `μ` passes no
+## derivative. A term that is not finite adds none either. The rule is kept
+## for speed: ReparameterisedDistributions' negative binomial has the same
+## density but no rule over a vector of means.
 function _negbinomial_vector_grad(
         k::T, modelled::AbstractVector,
         obs::AbstractVector
     ) where {T}
-    _, k_on = _positive_or(k, eps(T))
+    r, k_on = _positive_or(k, eps(T))
     s = zero(T)
     dk = zero(T)
     dμ = zeros(T, length(modelled))
     @inbounds for i in eachindex(modelled, obs)
-        μ = modelled[i]
         x = obs[i]
-        (; r, m, p, p_on) = _nbinomial_params(k, safe_rate(μ))
-        ℓ = logpdf(NegativeBinomial(r, p), x)
+        m = safe_rate(modelled[i])
+        ℓ = _nbinomial_logpdf(r, m, x)
         s += ℓ
         isfinite(ℓ) || continue
-        ∂r = iszero(x) ? log(p) : log(p) + digamma(r + x) - digamma(r)
-        if p_on
-            ∂p = r / p - x / (one(T) - p)
-            den = (r + m)^2
-            ∂r += ∂p * m / den
-            _safe_rate_on(μ) && (dμ[i] = -∂p * r / den)
-        end
-        dk += ∂r
+        dk += (m - x) / (r + m) - log1p(m / r)
+        iszero(x) || (dk += digamma(r + x) - digamma(r))
+        _safe_rate_on(modelled[i]) && (dμ[i] = r / (r + m) * (x - m) / m)
     end
     return s, (k_on ? dk : zero(T)), dμ
 end

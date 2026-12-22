@@ -396,6 +396,13 @@
             "floored means", _logpdf,
             NegBinomialVector(8.3, [μ; -1.0; -5.0]), [x; 3; 0]
         )
+        ## Dispersions at which `k / (k + eps)` rounds to a clamp bound.
+        for k in (0.7, 1.1, 2.17)
+            add!(
+                "floored means, k = $k", _logpdf,
+                NegBinomialVector(k, [-1.0, -5.0, -2.0]), [3, 0, 7]
+            )
+        end
         add!("fallback k", _logpdf, NegBinomialVector(-1.0, μ), x)
         add!("empty", _logpdf, NegBinomialVector(8.3, Float64[]), Int[])
         add!(
@@ -1104,10 +1111,9 @@ end
     rng = Xoshiro(20260923)
     μ = exp.(4 .+ 0.5 .* randn(rng, 60))
     x = rand(rng, 0:120, 60)
-    ## `k` large enough that `p` clamps at `1 − eps` for every count.
-    @test all(
-        iszero, only(mgrad(b -> logpdf(NegBinomialVector(1.0e20, b), x), μ))
-    )
+    ## At a very large `k` the mean takes the Poisson derivative.
+    @test only(mgrad(b -> logpdf(NegBinomialVector(1.0e20, b), x), μ)) ≈
+        x ./ μ .- 1
 
     m = 20 .* randn(rng, 60)
     σ = exp.(1 .+ 0.5 .* randn(rng, 60))

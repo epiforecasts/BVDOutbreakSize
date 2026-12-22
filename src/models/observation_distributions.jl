@@ -111,7 +111,8 @@ end
 
 [`safe_nbinomial`](@ref)`(k, μ)` whose draws saturate at `typemax(Int)`
 rather than throwing `InexactError` past it, as [`SafePoisson`](@ref) does.
-`logpdf` is the `safe_nbinomial` one.
+`logpdf` takes the mean through [`safe_rate`](@ref) and is written in `k` and
+`μ`, so it holds at a floored mean, where `1 - p` is lost to rounding.
 """
 struct SafeNegBinomial{T <: Real, M <: Real} <:
     Distributions.DiscreteUnivariateDistribution
@@ -126,32 +127,41 @@ Base.minimum(::SafeNegBinomial) = 0
 Base.maximum(::SafeNegBinomial) = Inf
 Distributions.insupport(::SafeNegBinomial, x::Real) = isinteger(x) && x >= 0
 function Distributions.logpdf(d::SafeNegBinomial, x::Real)
-    return logpdf(safe_nbinomial(d.k, d.μ), x)
+    r, _ = _positive_or(d.k, eps(typeof(d.k)))
+    return _nbinomial_logpdf(r, safe_rate(d.μ), x)
 end
 function Base.rand(rng::AbstractRNG, d::SafeNegBinomial)
     return _saturated_count(_nbinomial_count(rng, safe_nbinomial(d.k, d.μ)))
 end
 
 ## The guarded parameters `safe_nbinomial(k, μ)` builds from: the dispersion
-## `r`, the floored mean `m` and the success probability `p`, with whether
-## `p` fell inside its clamp. `r` is guarded as well as `p`, because
-## `NegativeBinomial(0, p)` throws `DomainError: r > 0`, which aborts a
-## gradient rather than rejecting the step.
+## `r` and the clamped success probability `p`. `r` is guarded as well as
+## `p`, because `NegativeBinomial(0, p)` throws `DomainError: r > 0`, which
+## aborts a gradient rather than rejecting the step.
 @inline function _nbinomial_params(k, μ)
     r, _ = _positive_or(k, eps(typeof(k)))
     m = max(μ, eps(typeof(μ)))
     p_raw = r / (r + m)
     lo = eps(typeof(r))
     hi = one(r) - lo
-    p_on = isfinite(p_raw) && !(p_raw > hi) && !(p_raw < lo)
     p = isfinite(p_raw) ? clamp(p_raw, lo, hi) : lo
-    return (; r, m, p, p_on)
+    return (; r, p)
+end
+
+## Log density at the count `x` of the negative binomial with dispersion `r`
+## and mean `m`, both positive:
+##
+##     log Γ(r + x) − log Γ(r) − log x! − r log(1 + m / r) − x log(1 + r / m).
+@inline function _nbinomial_logpdf(r, m, x)
+    ℓ = -r * log1p(m / r)
+    isinteger(x) && x >= 0 || return oftype(ℓ, -Inf)
+    iszero(x) && return ℓ
+    return ℓ - x * log1p(r / m) - log(r + x) - logbeta(r, x + 1)
 end
 
 """
-Independent [`safe_nbinomial`](@ref) counts, entry `i` about the
-[`safe_rate`](@ref) of `μ[i]` with the shared dispersion `k`. `logpdf` sums
-the entries' terms in one loop.
+Independent [`SafeNegBinomial`](@ref) counts, entry `i` about `μ[i]` with
+the shared dispersion `k`. `logpdf` sums the entries' terms in one loop.
 """
 struct NegBinomialVector{T <: Real, V <: AbstractVector{<:Real}} <:
     Distributions.DiscreteMultivariateDistribution
@@ -167,7 +177,7 @@ Base.eltype(::Type{<:NegBinomialVector}) = Int
 function Distributions._logpdf(d::NegBinomialVector, x::AbstractVector)
     s = zero(float(promote_type(typeof(d.k), eltype(d.μ))))
     @inbounds for i in eachindex(d.μ, x)
-        s += logpdf(safe_nbinomial(d.k, safe_rate(d.μ[i])), x[i])
+        s += logpdf(SafeNegBinomial(d.k, d.μ[i]), x[i])
     end
     return s
 end
