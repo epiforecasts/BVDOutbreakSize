@@ -36,8 +36,9 @@ using Distributions: Distribution, pdf, cdf, logpdf, Poisson,
     LogNormal, Beta, Chi,
     Gamma, TDist, Uniform, truncated, censored, product_distribution,
     Dirichlet, Multinomial, DiscreteUniform
-using CensoredDistributions: primary_censored
-using ConvolvedDistributions: uniform_window_cdf
+## Loaded for ComposableRecurrences' extension, which censors a delay to
+## daily masses.
+using CensoredDistributions: CensoredDistributions
 using StatsFuns: logit, logistic, logaddexp
 using SpecialFunctions: beta_inc, logbeta, loggamma
 import CairoMakie

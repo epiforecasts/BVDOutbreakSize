@@ -46,33 +46,13 @@ still rejected through its low log-likelihood). Returns a vector whose
 element type follows the delay parameters.
 """
 function discretise_censored(dist, nmax::Integer)
-    return _pmf_from_cdfs(_primary_censored_cdfs(dist, nmax), dist, nmax)
-end
-
-## Delays with a closed-form primary-censored CDF under a uniform primary.
-const _AnalyticalDelay = Union{Gamma, LogNormal, Distributions.Weibull}
-
-## Primary-censored CDF `F₊(b)` at the boundaries `b = 1, …, nmax`, with a
-## `Uniform(0, 1)` primary event. For the analytical delays each boundary
-## costs one delay CDF, since ConvolvedDistributions reuses its neighbour's.
-function _primary_censored_cdfs(dist::_AnalyticalDelay, nmax::Integer)
-    return uniform_window_cdf(dist, Uniform(0.0, 1.0), 1.0:nmax)
-end
-
-function _primary_censored_cdfs(dist, nmax::Integer)
-    pc = primary_censored(dist, Uniform(0.0, 1.0))
-    return [cdf(pc, t) for t in 1.0:nmax]
-end
-
-## Lag masses from the boundary CDFs `F₊(1), …, F₊(nmax)`: lag `d < nmax`
-## has `F₊(d + 1) − F₊(d)` (with `F₊(0) = 0`) and lag `nmax` has zero, then
-## the masses are normalised by their sum, which is the truncation at `nmax`.
-function _pmf_from_cdfs(pc, dist, nmax::Integer)
-    raw = _lag_masses(pc, nmax)
+    raw = delay_masses(dist, nmax)
+    raw = vcat(raw, zero(eltype(raw)))
     return _normalise_masses(raw, sum(raw), dist, nmax)
 end
 
-## Unnormalised lag masses from the boundary CDFs, floored at zero.
+## Unnormalised lag masses from the boundary CDFs, floored at zero. The
+## Mooncake rule of `discretise_censored` builds the PMF from its own CDFs.
 function _lag_masses(pc, nmax::Integer)
     z0 = zero(eltype(pc))
     raw = Vector{eltype(pc)}(undef, nmax + 1)
