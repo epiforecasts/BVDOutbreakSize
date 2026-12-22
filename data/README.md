@@ -49,7 +49,7 @@ To advance the two blocks when new reports land, after `download_sitreps.jl`:
 5. Run the province loader tests (`test/test_province_care.jl`) and `pre-commit run --files` on the three files.
 A province paragraph that repeats an earlier report's word for word, or says it carries the day before forward, is a stale carry-forward.
 List its (SitRep, province) in `STALE` in `scripts/province_care_manifest.jl`, with its reason, so the manifest leaves it out of both blocks; the CSVs keep the printed values.
-The list holds Haut-Uélé on SitReps 152, 159, 163, 183, 190, 192 and 200, Bas-Uélé on SitReps 155 and 156, Ituri and Nord-Kivu on SitRep 176, Nord-Ubangi on SitReps 181 and 183, and Sud-Ubangi on SitReps 183, 197 and 207 (see the notes below).
+The list holds Haut-Uélé on SitReps 152, 159, 163, 183, 190, 192 and 200, Bas-Uélé on SitReps 155 and 156, Ituri and Nord-Kivu on SitRep 176, Nord-Ubangi on SitReps 181 and 183, and Sud-Ubangi on SitReps 183, 197, 207 and 219 (see the notes below).
 The committed `province_care_scanned.csv` is kept and each new report's scan rows are appended to it, because a full rescan reverts the hand-settled cells listed below.
 A single printed figure that cannot be right is listed in `MISPRINTED` by (SitRep, province, CSV column), and only that cell is left out of its block; the list holds SitRep 164 Nord-Kivu admissions, SitRep 177 Ituri patients and Nord-Kivu admissions, SitRep 179 Nord-Kivu patients, SitRep 181 Nord-Kivu admissions, SitRep 192 Ituri patients, SitRep 195 Sud-Ubangi patients and SitRep 197 Haut-Uélé patients.
 A province occupancy dated after the last day of the national `isolation_history` is left out of `[province_isolation_history]`, since the province counts are fitted as splits inside the national window, and it enters once a later tile is printed (SitRep 164's four counts entered with SitRep 165's tile).
@@ -237,7 +237,7 @@ SitRep 033 gives the split as prose only, 084 to 086 (the brief format) carry no
 None of those four is scanned.
 From SitRep 124 the caption drops `de santé` and carries the date instead, reading `par province et zone du 15 septembre 2026`.
 The table itself is unchanged, so the scanner matches the caption as far as `par province et zone`.
-The series run to SitRep 218 (18 December), with SitReps 169 (30 October) and 185 (15 November) listed in `[skip_dates]` (see the SitRep 170 and SitReps 185 and 186 notes below); SitReps 142 (3 October) and 172 (2 November) are not published on insp.cd.
+The series run to SitRep 219 (19 December), with SitReps 169 (30 October) and 185 (15 November) listed in `[skip_dates]` (see the SitRep 170 and SitReps 185 and 186 notes below); SitReps 142 (3 October) and 172 (2 November) are not published on insp.cd.
 From SitRep 147 Dakwa (Bas-Uélé) is carried in the Bas-Uélé unallocated row, because it has no polygon in the health-zone map (see the inclusion rules below).
 SitReps 048 (1 July) and 057 (10 July) are in `insp_sitrep_scanned.csv` but have no PDF in the archive, so they are not scanned either; the scanner lists any report in that position.
 On 11 November `download_sitreps.jl` did not fetch SitReps 023 and 046 into a fresh archive, and its log does not name them, so a rescan from that archive loses their rows in `province_care_scanned.csv`, which is kept as committed rather than regenerated.
@@ -284,7 +284,7 @@ SitRep 080 prints the table with the Létalité column displaced one row down an
 SitRep 116 prints `1` in Buta's Létalité cell.
 
 `scripts/confirm_zone_data.jl` (`task confirm-zone-data`) cross-checks both blocks against the INRB-UMIE mirror's per-zone `cumulative_confirmed_cases` and `cumulative_confirmed_deaths` CSVs, its `NA` zone read as the unallocated row.
-Of the 8997 case cells and 8999 death cells the two transcriptions share, 8957 and 8962 agree.
+Of the 9065 case cells and 9067 death cells the two transcriptions share, 9025 and 9030 agree.
 The mirror does not yet carry 7, 8, 20, 22, 23 and 24 October (SitReps 146, 147, 159, 161, 162 and 163), and like INSP it has no 2 November row.
 It carries 3 October, which INSP has not published, and the blocks leave that date out.
 Every disagreement was re-read from the PDF and the manifest matches the printed table in each case.
@@ -631,6 +631,13 @@ No script tracks mirror-sourced values, so this check is manual.
   Bas-Uélé's paragraphs do not close on SitReps 217 (79 + 5 - 5 against 84 au lit) and 218 (25 + 11 - 54); the printed end-of-day census enters.
   The laboratory scan parses SitRep 214 only (498, equal to the hand entry), and the other days are entered from both readers.
   Nord-Kivu's SitRep 214 vaccination count (9 949) is printed as doses administered and Ituri's SitRep 218 count as a range (6 235 to 6 239), so neither gets a `candidate_signals.csv` row.
+- **SitRep 219 (19 December)**: cases and deaths rise by exactly the printed counts (+71, +43), with no asterisk or harmonisation note.
+  The care section is numbered 2.5.1 and its paragraphs are rewritten in a new template (`Les centres ont rapporté ...`); the province care scan reads none of them, so the blocks rest on the blind read, checked against the two report readers.
+  Sud-Ubangi's paragraph dates its figures to `période 08–10/12/2026`, earlier than the 11 to 13 December census SitRep 213 printed, and the surveillance section says its tables are `non actualisés à la date du jour`; it is listed in `STALE`.
+  The other six paragraphs sum to the isolation tile (578 + 279 + 26 + 15 + 6 + 5 = 909).
+  Ituri prints `complétude 26/28, HGR Bunia et Kasenyi injoignables`, and its 279 does not close from SitRep 218's 335 (335 + 68 - 85 = 318); the printed census enters.
+  Bas-Uélé prints `taux d'occupation affiché à 0 %` with 15 patients and no bed count, so the rate feeds no block.
+  Haut-Uélé's laboratory bullet prints `62 échantillons ... 55 positifs (dont 50 initiaux ...)` against no new Haut-Uélé case; SitRep 208 prints the same 55 as `55 positifs initiaux`, a cumulative count, so Haut-Uélé contributes 0 to the 24h analysed count, as does Bas-Uélé, which prints results but no analysed count.
 - **Province occupancy rates, SitReps 092, 093 and 095 (14, 15 and 17 August)**: the scan took a ward's rate where the prose prints the province's first, right after the bed count. Nord-Kivu 092 prints "165 malades ... pour 206 lits (80,1 %), l'occupation des lits pour suspects atteignant 94,3 %", Tshopo 093 "8 patients ... pour 12 lits, soit 66,7 % d'occupation (75 % pour les confirmés" and Nord-Kivu 095 "181 malades ... pour 206 lits, soit 87,9 % d'occupation, les lits suspects atteignant 103,5 %". The province rates 80.1, 66.7 and 87.9, which the blind read carries, are recorded in `province_care_scanned.csv` in place of the scan's 94.3, 75.0 and 103.5; a rescan reverts them.
 - **Tshopo bed-count discrepancy, SitRep 097 (19 August)**: the prose reads "porte à 5, le nombre de patients isolés pour 14 lits (41,7 % d'occupation)", but 5/14 = 35,7% while 5/12 = 41,7%, and SitRep 096 printed exactly "5 patients ... 12 lits (41,7%)" - so 097's Tshopo patient count and rate are a verbatim carry-forward of 096 with only the lits figure changed. The rate-implied 12 (also 098's own printed value) is used and the printed 14 recorded as the discrepancy, per the convention that capacity = Fin J ÷ taux d'occupation should equal the printed `Nombre de lits` and the auditable value wins. SitReps 099 and 100 both print 14 lits with internally consistent rates (5/14 = 35,7%; 4/14 = 28,6%), so the step to 14 is real from 099 onward.
 - **SitRep 097's Haut-Uélé Continuité prose is internally inconsistent**: one bullet repeats 096's sentence verbatim ("53 patients ... 52 lits des HGR de Wamba et d'Isiro ... portant la capacité provinciale à 130 lits") but prints a 44,6% rate where 53/130 = 40,8% (which is what 096 printed), and a second bullet states "Au Haut-Uélé, 4 patients sont en hospitalisation (Taux d'occupation 100,0 %)". Both blind readers flagged it independently. Neither figure feeds a fitted value: occupancy rests on the page-1 tile and the 130-lit capacity is corroborated by 096, 099 and 100.
