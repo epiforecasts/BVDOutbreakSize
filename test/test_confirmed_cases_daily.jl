@@ -78,7 +78,7 @@ end
 
 @testitem "late increments score anchored and unanchored days apart" begin
     using BVDOutbreakSize: late_confirmed_model, SplitCountVector,
-        safe_betabinomial, safe_nbinomial, safe_rate
+        safe_betabinomial, SafeNegBinomial
     using Distributions: logpdf
     using Turing: logjoint, @varname
     using Random: Xoshiro
@@ -93,7 +93,7 @@ end
     k, ρ = 6.0, 0.05
     term(i) = analysed[i] > 0 ?
         logpdf(safe_betabinomial(analysed[i], p[i], ρ), x[i]) :
-        logpdf(safe_nbinomial(k, safe_rate(μ[i])), x[i])
+        logpdf(SafeNegBinomial(k, μ[i]), x[i])
     ref = sum(term, eachindex(x))
 
     d = SplitCountVector(analysed, p, ρ, k, μ)
