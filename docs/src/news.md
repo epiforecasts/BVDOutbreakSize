@@ -5,6 +5,10 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ## Unreleased
 
+### Report
+
+- Each results release has `rt_draws.csv`, the joint draws of the log reproduction number at the cut-off for the nation and each province (#1235).
+
 ### Infrastructure
 
 - A health-zone fit is reused only with the national fit it was made from (#1311).
