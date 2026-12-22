@@ -69,14 +69,14 @@
     end
 end
 
-@testitem "RandomWalkVector: the density is a chain of Normal steps" begin
-    using BVDOutbreakSize: RandomWalkVector
+@testitem "shifted_random_walk: the density is a chain of Normal steps" begin
+    using BVDOutbreakSize: shifted_random_walk
     using Distributions: Normal, logpdf
     using Random: Xoshiro
     using Statistics: mean, var
 
     offset = [0.0, -0.1, -0.3, -0.4]
-    d = RandomWalkVector(0.3, 0.1, offset)
+    d = shifted_random_walk(0.3, 0.1, offset)
     @test length(d) == 4
     x = [0.35, 0.1, 0.0, 0.0]
     level = x .- offset
@@ -93,7 +93,7 @@ end
     @test var(x[4] for x in draws) ≈ 4 * 0.1^2 rtol = 0.1
 
     ## A zero SD still gives a finite density, peaked on the offset path.
-    d0 = RandomWalkVector(0.0, 0.0, [0.1, 0.2])
+    d0 = shifted_random_walk(0.0, 0.0, [0.1, 0.2])
     @test isfinite(logpdf(d0, [0.1, 0.2]))
     @test logpdf(d0, [0.1, 0.2]) > logpdf(d0, [0.1 + 1.0e-6, 0.2])
 end

@@ -36,6 +36,7 @@ using Distributions: Distribution, pdf, cdf, logpdf, Poisson,
     LogNormal, Beta, Chi,
     Gamma, TDist, Uniform, truncated, censored, product_distribution,
     Dirichlet, Multinomial, DiscreteUniform
+using ComposableTimeSeries: RandomWalk
 ## Loaded for ComposableRecurrences' extension, which censors a delay to
 ## daily masses.
 using CensoredDistributions: CensoredDistributions
@@ -236,7 +237,7 @@ export JOINT_FIT, BASELINE_FIT, FROZEN_FIT,
         Meta.parse(
             "public NegBinomialVector, CensoredNegBinomialVector, " *
                 "StudentTVector, BetaBinomialVector, SplitCountVector, " *
-                "SafePoisson, SafeNegBinomial, RandomWalkVector"
+                "SafePoisson, SafeNegBinomial"
         )
     )
 end

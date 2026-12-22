@@ -206,7 +206,7 @@ term. `Rt = exp.(log_Rt)`.
 
 The knots after the first are sampled as `log_Rt_knots`, the total
 log-`R_t` on each knot day with the ramp included. The walk is centred on
-those knots net of the ramp ([`RandomWalkVector`](@ref)), so the prior is
+those knots net of the ramp ([`shifted_random_walk`](@ref)), so the prior is
 the same random walk plus ramp. The data pin the total level, and in these
 coordinates the effect moves it only through the ramp's shape between
 knots.
@@ -265,7 +265,7 @@ with `log_R` the walk's knots net of the ramp, `log_R0` first.
     ## single knot still draws one value so the chain key exists; it is
     ## unused.
     shift = intervention_effect .* ramp_shape[days[min(2, nb):nb]]
-    log_Rt_knots ~ RandomWalkVector(log_R0, sigma_rw, shift)
+    log_Rt_knots ~ shifted_random_walk(log_R0, sigma_rw, shift)
     log_R = vcat(log_R0, log_Rt_knots[1:(nb - 1)] .- shift[1:(nb - 1)])
     ## Past the cut-off the walk continues from its last fitted knot, one
     ## knot a week, with innovations of its own step size. They are a new
