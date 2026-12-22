@@ -50,7 +50,7 @@ checks = map(IDS) do id
     ## workflow downloads them here: a miss is a wiring bug, and refitting the
     ## joint model inside the gate would take hours.
     result = fit_or_load(
-        fit_key(id), () -> nothing;
+        fit_key(id; cache_dir = CACHE), () -> nothing;
         cache_dir = CACHE, strict = true
     )
     fit_convergence(

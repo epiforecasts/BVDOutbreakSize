@@ -7,6 +7,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ### Infrastructure
 
+- A health-zone fit is reused only with the national fit it was made from (#1311).
+  Its cache key now holds a digest of that fit, and its artifact no longer carries a copy of it.
 - The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).
 - The minimum Julia version is now 1.12, as ComposableRecurrences now requires it.
   The oldest-Julia test cell and the downgrade job run on 1.12.
