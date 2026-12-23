@@ -129,6 +129,10 @@ const STALE = Dict(
     ## before the 19 December report date, and the surveillance section notes
     ## "tableaux non actualisés à la date du jour au Sud-Ubangi".
     (219, "sud_ubangi") => "figures dated 8-10 December, not the report date",
+    ## Sud-Ubangi's paragraph again dates its figures to "référence 10/12"
+    ## (2 suspects en report/admission/au lit, 3 %), ten days before the 20
+    ## December report date.
+    (220, "sud_ubangi") => "figures dated 10 December, not the report date",
 )
 const MISPRINTED = Dict(
     (164, "nord_kivu", :admissions_24h) =>

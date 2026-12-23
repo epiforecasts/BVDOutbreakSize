@@ -16,12 +16,12 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ### Data
 
-- The model cut-off advances from SitRep 200 (30 November) to SitRep 219 (19 December) (#1294, #1296, #1302, #1308).
-  SitReps 201 to 219 print no symptom-onset figure.
+- The model cut-off advances from SitRep 200 (30 November) to SitRep 221 (21 December) (#1294, #1296, #1302, #1308).
+  SitReps 201 to 221 print no symptom-onset figure.
   SitRep 213 adds a Nord-Ubangi case and death that its printed daily counts do not carry, and the cumulative totals include them.
   SitRep 212's laboratory bullets carry the editors' working notes, so only its unambiguous counts enter.
   The isolation tile of SitRep 203 is left out, since it sits below its province paragraphs.
-  SitRep 219's Sud-Ubangi care paragraph describes 8 to 10 December, so it is left out of the province isolation block.
+  The Sud-Ubangi care paragraphs of SitReps 219 and 220 describe 8 to 10 December, so they are left out of the province isolation block.
   Fitted values change with the new data.
 
 ## v4.0.0
