@@ -465,23 +465,16 @@ Scenario names whose Enzyme gradient is known to fail. Over-listing is
 safe; a failure not listed here reds the run.
 """
 function enzyme_broken_scenarios()
-    ## Enzyme reverse mode on Julia 1.13; both differentiate on 1.11.
-    return Set(
-        [
-            "bvd_joint",
-            "patch_infection_model (uncoupled)",
-            "patch_infection_model (coupled)",
-        ]
-    )
+    ## `bvd_joint` differentiates, but its first gradient takes about half an
+    ## hour to compile, past the time limit of the run.
+    ## `treatment_only_model` has no confirmed count to score, so it samples
+    ## one into a `Union{Missing, Int}` container, which Enzyme rejects.
+    return Set(["bvd_joint", "treatment_only_model"])
 end
 
 """
 Scenario names not run under Enzyme at all.
 """
-function enzyme_skip_scenarios()
-    ## Fails type analysis rather than returning a verdict a
-    ## `@test_broken` could record.
-    return Set(["treatment_flow_model", "treatment_only_model"])
-end
+enzyme_skip_scenarios() = Set{String}()
 
 end # module

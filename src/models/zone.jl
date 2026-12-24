@@ -1776,7 +1776,8 @@ quantity is computed on the fitted days as without a forecast.
     if n_drift > 0
         z_drift ~ product_distribution(fill(offset_prior, n_drift))
     else
-        z_drift = Float64[]
+        ## A view, as the sampled draws are, so both branches have one type.
+        z_drift = view(Float64[], 1:0)
     end
     if mix_on
         ## Within-patch spill, with its own prior. The between-patch flows
@@ -1804,7 +1805,7 @@ quantity is computed on the fitted days as without a forecast.
     if n_meld > 0
         η ~ product_distribution(fill(offset_prior, n_meld))
     else
-        η = Float64[]
+        η = view(Float64[], 1:0)
     end
     ## Past the cut-off the grid, the delays and the shared quantity run on
     ## over the horizon; the fitted days are unchanged.

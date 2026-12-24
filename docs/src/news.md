@@ -20,6 +20,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 - The recovery check draws its simulated outbreaks from the prior the model is fitted with, including the term that ties the onset-to-sample delay to its published mean and median.
   Each seed now gives a different outbreak, so earlier recovery results do not carry over (#1315).
+- Enzyme differentiates the joint and the health-zone model on Julia 1.13 and matches Mooncake.
+  Mooncake stays the default, as Enzyme takes about half an hour to compile the joint and is slower per gradient.
 - CensoredDistributions and ComposableRecurrences are pinned to development commits ahead of their 0.3 releases.
   The delay discretisation takes its daily masses from ComposableRecurrences.
   The zone model reads its imports from the recurrence, and `zone_mixed_outputs` is removed.
