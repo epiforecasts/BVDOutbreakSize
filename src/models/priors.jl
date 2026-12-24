@@ -177,16 +177,22 @@ Log-density grounding the confirmed onset-to-sample convolution on the cohort:
 soft Normal fits of the convolution's continuous mean (the sum of the report
 and receipt leg means) and continuous median (from [`gamma_median_wh`](@ref) of
 the summed leg variances) to the reported `mean_obs`/`median_obs` with SDs
-`mean_se`/`median_se`. The fixed Gaussian normalising constants are dropped.
+`mean_se`/`median_se`. The fixed Gaussian normalising constants are dropped,
+so it is at most zero. Takes the two legs, or the convolution's own mean and
+SD.
 """
 function onset_to_sample_logweight(
         report_mean::Real, report_sd::Real,
         receipt_mean::Real, receipt_sd::Real, cfg
     )
-    μ = report_mean + receipt_mean
-    sd = sqrt(report_sd^2 + receipt_sd^2)
-    med = gamma_median_wh(μ, sd)
-    return -0.5 * ((cfg.mean_obs - μ) / cfg.mean_se)^2 -
+    return onset_to_sample_logweight(
+        report_mean + receipt_mean, sqrt(report_sd^2 + receipt_sd^2), cfg
+    )
+end
+
+function onset_to_sample_logweight(mean::Real, sd::Real, cfg)
+    med = gamma_median_wh(mean, sd)
+    return -0.5 * ((cfg.mean_obs - mean) / cfg.mean_se)^2 -
         0.5 * ((cfg.median_obs - med) / cfg.median_se)^2
 end
 

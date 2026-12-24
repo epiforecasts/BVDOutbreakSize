@@ -44,6 +44,24 @@ end
     )
 end
 
+@testitem "simulate_recovery keeps draws by their weight" setup = [RecoveryToy] begin
+    using Statistics: mean, std
+    ## A Normal(1, 1) term on the Normal(0, 1) draw leaves Normal(0.5, 1/√2).
+    gen = toy(missing)
+    observed = recovery_observed_varnames(gen, toy([0.1, 0.2, 0.3]))
+    mu(truth) = only(BVDOutbreakSize._draws(truth, :mu))
+    mus = [
+        mu(
+            simulate_recovery(
+                gen, observed; seed, horizon = 0,
+                logweight = truth -> -0.5 * (mu(truth) - 1)^2
+            ).truth
+        ) for seed in 1:400
+    ]
+    @test mean(mus) ≈ 0.5 atol = 0.15
+    @test std(mus) ≈ 1 / sqrt(2) atol = 0.15
+end
+
 @testitem "recovery_fit passes the sampler settings to nuts_sample" setup = [RecoveryToy] begin
     model = toy([0.1, 0.2, 0.3])
     fit = recovery_fit(model; samples = 20, n_adapts = 10, chains = 1)

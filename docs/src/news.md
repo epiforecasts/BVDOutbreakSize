@@ -18,6 +18,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ### Infrastructure
 
+- The recovery check draws its simulated outbreaks from the prior the model is fitted with, including the term that ties the onset-to-sample delay to its published mean and median.
+  Each seed now gives a different outbreak, so earlier recovery results do not carry over (#1315).
 - CensoredDistributions and ComposableRecurrences are pinned to development commits ahead of their 0.3 releases.
   The delay discretisation takes its daily masses from ComposableRecurrences.
   The zone model reads its imports from the recurrence, and `zone_mixed_outputs` is removed.
