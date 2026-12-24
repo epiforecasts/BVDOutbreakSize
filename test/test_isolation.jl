@@ -447,35 +447,6 @@ end
     @test any(O_susp[i] < st.demand[i] - 1.0e-9 for i in 1:n)
 end
 
-@testitem "treatment flows: in-care confirmation stops at certainty" begin
-    using BVDOutbreakSize: treatment_flow_model
-    using Turing: returned
-    using Random: MersenneTwister
-    ## The rate modifier can carry the daily confirmation chance past one.
-    ## A borrowed hazard of one and one of three are then the same model.
-    n = 40
-    t = 1:n
-    bvd_reports_daily = @. 20.0 * exp(-((t - 18.0)^2) / (2 * 6.0^2))
-    bg_daily = @. 12.0 * exp(-((t - 18.0)^2) / (2 * 6.0^2))
-    isolation_history = (;
-        days = collect(10:2:38),
-        counts = fill(50, length(10:2:38)),
-    )
-    seed = 2
-    states = map((1.0, 3.0)) do h
-        model = treatment_flow_model(
-            isolation_history, bvd_reports_daily, bg_daily,
-            0.6, 0.4; conf_hazard_daily = fill(h, n)
-        )
-        returned(model, rand(MersenneTwister(seed), model))
-    end
-    @test all(st -> all(isfinite, st.demand), states)
-    @test all(st -> all(isfinite, st.confirmed_incare), states)
-    @test all(st -> st.incare_confirm_modifier > 1, states)
-    @test first(states).demand == last(states).demand
-    @test first(states).confirmed_incare == last(states).confirmed_incare
-end
-
 @testitem "treatment flows: scored with the flow dispersion" begin
     using BVDOutbreakSize: treatment_flow_model
     using Turing: loglikelihood, @varname

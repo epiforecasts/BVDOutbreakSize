@@ -12,8 +12,6 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   Other values are unchanged to rounding.
 - A Gamma delay narrow enough for its gamma function to overflow, with a shape above about 125, keeps its own daily weights rather than taking the uniform fallback (#1297).
   Other delays are unchanged to rounding.
-- The daily chance that a patient in care is confirmed is limited to one.
-  Values above one arise in a few draws, 7 of the 2,000 published, and their log likelihoods change by at most 0.4.
 
 ### Infrastructure
 
