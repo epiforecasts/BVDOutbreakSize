@@ -39,9 +39,9 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [sources]
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "302170d66dd4b5721f65e47ab855bf5cec3de12c"}  # pragma: allowlist secret
-ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "fad6f88fbe1afb0d41c8de34ccb47edfef2d3974"}  # pragma: allowlist secret
-ComposableTimeSeries = {url = "https://github.com/EpiAware/ComposableTimeSeries.jl", rev = "00bc32b2375256ee8f42563f1a6da1ae7c561b89"}  # pragma: allowlist secret
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3f26b2a4ebdfa0a11f936bc50e1875e0c5210a3c"}  # pragma: allowlist secret
+ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "6300de35a3ddc89fe3d80754ee67dbbdc580f973"}  # pragma: allowlist secret
+ComposableTimeSeries = {url = "https://github.com/EpiAware/ComposableTimeSeries.jl", rev = "75679dd0079375d5b42527d414fecb3edb82f47c"}  # pragma: allowlist secret
 
 [weakdeps]
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
