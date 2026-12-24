@@ -476,20 +476,19 @@ end
     using BVDOutbreakSize: onset_report_ascertainment
     using ForwardDiff: gradient
 
-    ## `logit(0)` is `-Inf`, whose forward value survives but whose
-    ## gradient is `NaN`, and a `NaN` there would spread to the whole
-    ## log-density rather than to this stream alone.
+    ## `logit(0)` is `-Inf`, whose gradient is `NaN`, and a `NaN` there would
+    ## spread to the whole log-density. The odds form has no logit.
     f(x) = onset_report_ascertainment([x[1]], 0.0, [0.0])[1]
     for anchor in (0.0, 1.0e-300, 0.15, 1.0)
         α = f([anchor])
-        @test isfinite(α)
-        @test 0.0 < α < 1.0
+        @test α ≈ anchor
         @test all(isfinite, gradient(f, [anchor]))
     end
 
-    ## An anchor inside the guarded range passes through untouched when the
-    ## offset and the walk are both zero, so the guard costs nothing there.
-    @test onset_report_ascertainment([0.15], 0.0, [0.0])[1] ≈ 0.15
+    ## The offset and the walk shift the log-odds.
+    logit(p) = log(p / (1 - p))
+    α = onset_report_ascertainment([0.15], 0.4, [-1.1])[1]
+    @test logit(α) ≈ logit(0.15) + 0.4 - 1.1
 end
 
 @testitem "onset_detection_step runs from ρ before detection to one after" begin

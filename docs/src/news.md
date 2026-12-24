@@ -23,6 +23,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   So does a dispersion, a share, a scale or a delay that is not finite, or a delay with no mass inside its window.
   Before, each was replaced by a stand-in value, which could hide a fault.
   Values near the fit are unchanged.
+- Test positivity, the reporting level of the onset curve and the recovery probability are written so that they stay between zero and one, and their limits are removed.
+  Values are unchanged to rounding.
 
 ### Infrastructure
 
