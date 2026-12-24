@@ -37,10 +37,17 @@ Mooncake.@is_primitive(
     },
 )
 ## Data-only helpers: lookups over the observation grid and the recorded
-## histories, with no sampled quantity among their arguments. They pass no
-## derivative, so the backend need not tape them.
+## histories. They pass no derivative, so the backend need not tape them. The
+## integer types leave a fitted value to the backend's own derivation.
+const _CapHistory = NamedTuple{
+    (:days, :counts), <:Tuple{Vector{<:Integer}, Vector{<:Integer}},
+}
 Mooncake.@zero_derivative(
-    Mooncake.MinimalCtx, Tuple{typeof(censoring_cap), Vararg}
+    Mooncake.MinimalCtx,
+    Tuple{
+        typeof(censoring_cap), Vector{<:Integer},
+        Union{Missing, Vector{<:Integer}}, _CapHistory,
+    }
 )
 ## The sum-to-zero bases, built from the patch count and the printed
 ## patches alone each time a patch submodel is called.

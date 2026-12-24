@@ -1162,6 +1162,29 @@ end
     @test isnan(d̄.fields.α)
 end
 
+@testitem "censoring_cap: no derivative for data, one for a fitted value" tags = [:ad] begin
+    using Mooncake: Mooncake, MinimalCtx, ReverseMode
+    using BVDOutbreakSize: censoring_cap, load_observations
+
+    held(sig) = Mooncake.is_primitive(
+        MinimalCtx, ReverseMode, sig, Base.get_world_counter()
+    )
+    obs = load_observations()
+    cap = typeof(obs.bed_capacity_history)
+    @test held(Tuple{typeof(censoring_cap), Vector{Int}, Vector{Int}, cap})
+    @test held(Tuple{typeof(censoring_cap), Vector{Int}, Missing, cap})
+    @test !held(
+        Tuple{typeof(censoring_cap), Vector{Int}, Vector{Float64}, cap}
+    )
+    ## A fitted occupancy above the recorded beds sets the bound.
+    f(x) = sum(
+        abs2, censoring_cap([1, 5], x, (; days = [1, 5], counts = [3, 4]))
+    )
+    x = [10.0, 2.0]
+    cache = Mooncake.prepare_gradient_cache(f, x)
+    @test Mooncake.value_and_gradient!!(cache, f, x)[2][2] ≈ [20.0, 0.0]
+end
+
 @testitem "Mooncake rules: the joint's likelihood rules fire" tags = [:ad] begin
     using Mooncake: Mooncake, MinimalCtx, ReverseMode
     using Distributions: _logpdf
