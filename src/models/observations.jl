@@ -2755,7 +2755,8 @@ in-care fraction and the daily series for forecasting and replication.
             bg_adm_level_sd = bg_adm_state.level_sd
             bg_adm_walk_sd = bg_adm_state.walk_sd
         else
-            bg_adm_share = background_split
+            ## A row of daily shares too, so both branches give a matrix.
+            bg_adm_share = repeat(background_split, 1, n)
             bg_adm_level_sd = zero(eltype(C))
             bg_adm_walk_sd = zero(eltype(C))
         end
