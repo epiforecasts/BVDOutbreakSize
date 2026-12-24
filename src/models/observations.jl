@@ -2677,7 +2677,8 @@ in-care fraction and the daily series for forecasting and replication.
         incare_confirm_log = zero(eltype(borrowed_hazard))
     end
     ρ_conf = exp(incare_confirm_log)
-    conf_hazard = ρ_conf .* borrowed_hazard
+    ## A daily chance, so one is the most it can be.
+    conf_hazard = min.(ρ_conf .* borrowed_hazard, 1)
 
     ## Label-independent clinical discharge events. Deaths and recoveries
     ## split `A_bvd` by `CFR_iso`, and rule-outs discharge `A_bg`. Each
