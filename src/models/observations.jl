@@ -2394,10 +2394,12 @@ adjusts the infection CFR to the admitted population by a sampled modifier
 
 A label overlay carves the occupied stock into confirmed and suspect
 sub-stocks without removing anyone from the total. Confirmation relabels
-an occupied true case at the daily hazard `ρ · τ_test · p_pos`, the
-community hazard borrowed from the lab pipeline
-([`confirmed_cases_model`](@ref)) scaled by a sampled in-care modifier
-`ρ = exp(γ_conf)` the confirmed/suspect census identifies. The suspect
+an occupied true case at the daily hazard `1 − (1 − τ_test · p_pos)^ρ`,
+the community hazard borrowed from the lab pipeline
+([`confirmed_cases_model`](@ref)) with its cumulative hazard scaled by a
+sampled in-care modifier `ρ = exp(γ_conf)` the confirmed/suspect census
+identifies. It stays below one, and is close to `ρ · τ_test · p_pos` when
+both are small. The suspect
 sub-stock is the remainder `O_susp(t) = D(t) − O_conf(t)`, so a case that
 dies before confirmation is a suspect death in the combined deaths flow.
 
@@ -2677,7 +2679,9 @@ in-care fraction and the daily series for forecasting and replication.
         incare_confirm_log = zero(eltype(borrowed_hazard))
     end
     ρ_conf = exp(incare_confirm_log)
-    conf_hazard = ρ_conf .* borrowed_hazard
+    ## The modifier multiplies the cumulative hazard (a complementary log-log
+    ## link), so the daily chance stays below one.
+    conf_hazard = .-expm1.(ρ_conf .* log1p.(.-borrowed_hazard))
 
     ## Label-independent clinical discharge events. Deaths and recoveries
     ## split `A_bvd` by `CFR_iso`, and rule-outs discharge `A_bg`. Each

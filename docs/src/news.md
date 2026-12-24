@@ -12,6 +12,9 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   Other values are unchanged to rounding.
 - A Gamma delay narrow enough for its gamma function to overflow, with a shape above about 125, keeps its own daily weights rather than taking the uniform fallback (#1297).
   Other delays are unchanged to rounding.
+- The in-care confirmation modifier now scales the cumulative confirmation hazard, `1 - (1 - h)^ρ`, rather than the daily chance `ρ h`.
+  The daily chance can no longer pass one, as it did in 7 of the 2,000 published draws.
+  Every draw changes slightly.
 
 ### Infrastructure
 
