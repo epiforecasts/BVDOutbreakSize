@@ -539,24 +539,6 @@ end
     end
 end
 
-@testitem "per-patch background stock matches the national running balance" begin
-    using BVDOutbreakSize: accumulate_occupancy, abscond_thinned,
-        convolve_delay, _background_stay_survival
-
-    ## With no BVD admissions and no confirmation, the national balance holds
-    ## only the background stock, so the per-cohort survival the province
-    ## split convolves with must reproduce it day by day.
-    n = 40
-    A_bg = [5.0 + 3 * sin(t / 4) for t in 1:n]
-    f = [0.1, 0.3, 0.25, 0.2, 0.1, 0.05]
-    κ = 0.03
-    z = zeros(n)
-    ruleout = convolve_delay(A_bg, abscond_thinned(f, κ))
-    national = accumulate_occupancy(z, A_bg, z, z, ruleout, κ, z).demand
-    patch = convolve_delay(A_bg, _background_stay_survival(f, κ))
-    @test patch ≈ national rtol = 1.0e-10
-end
-
 @testitem "background admission shares nest the constant share" begin
     using BVDOutbreakSize: background_admission_share_model, knot_days
     using Turing: returned, fix, @varname
@@ -714,33 +696,31 @@ end
     @test all(t -> W[:, t] ≈ W[:, 1], 1:n)
 end
 
-@testitem "background admission shares carry into the patch admissions and demand" begin
-    using BVDOutbreakSize: _patch_admissions, _patch_demand,
+@testitem "background admission shares carry into the patch admissions and stock" begin
+    using BVDOutbreakSize: _patch_admissions, _patch_background_stock,
         _background_stay_survival, convolve_delay
 
     n = 30
     A_bvd = [fill(4.0, 1, n); fill(1.0, 1, n)]
     A_bg = fill(6.0, n)
     w = [0.25, 0.75]
-    S = [1.0, 0.8, 0.5, 0.2]
-    f = [0.4, 0.4, 0.2]
-    κ = 0.02
-    demand = fill(50.0, n)
+    bg_stay = _background_stay_survival([0.4, 0.4, 0.2], 0.02)
+    stock(w) = _patch_background_stock(A_bg, w, bg_stay)
     ## Constant daily shares match the vector form.
     Wc = repeat(w, 1, n)
     @test _patch_admissions(A_bvd, A_bg, Wc) ≈ _patch_admissions(A_bvd, A_bg, w)
-    @test _patch_demand(A_bvd, A_bg, Wc, S, f, κ, demand) ≈
-        _patch_demand(A_bvd, A_bg, w, S, f, κ, demand)
+    @test stock(Wc) ≈ stock(w)
     ## Moving background to patch 1 from day 15 moves its admissions at once
-    ## and its demand share after, through the rule-out stay.
+    ## and its stock after, through the rule-out stay.
     Wm = copy(Wc)
     Wm[:, 15:end] .= [0.75, 0.25]
     adm = _patch_admissions(A_bvd, A_bg, Wm)
     @test vec(sum(adm; dims = 1)) ≈ vec(sum(A_bvd; dims = 1)) .+ A_bg
     @test adm[1, 15] ≈ 4.0 + 4.5
-    dm = _patch_demand(A_bvd, A_bg, Wm, S, f, κ, demand)
-    d0 = _patch_demand(A_bvd, A_bg, w, S, f, κ, demand)
-    @test vec(sum(dm; dims = 1)) ≈ demand
+    dm = stock(Wm)
+    d0 = stock(w)
+    ## The patches sum to the national stock.
+    @test vec(sum(dm; dims = 1)) ≈ convolve_delay(A_bg, bg_stay)
     @test dm[:, 1:14] ≈ d0[:, 1:14]
     @test dm[1, 20] > d0[1, 20]
 end

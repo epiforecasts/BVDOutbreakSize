@@ -15,6 +15,9 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 - The in-care confirmation modifier now scales the cumulative confirmation hazard, `1 - (1 - h)^ρ`, rather than the daily chance `ρ h`.
   The daily chance can no longer pass one, as it did in 7 of the 2,000 published draws.
   Every draw changes slightly.
+- Patients in care are counted by following each day's admissions, rather than by a running balance and a separate confirmed count.
+  Patients who left without discharge stayed in the confirmed count, which made it far too high for the same parameters (#1316).
+  Confirmed patients can no longer outnumber all cases in care, and the limit that held them there is removed.
 - Test positivity, the reporting level of the onset curve and the recovery probability are written so that they stay between zero and one, and their limits are removed.
   Values are unchanged to rounding.
 

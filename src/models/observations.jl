@@ -1766,14 +1766,14 @@ Length-of-stay PMF thinned by survival against absconding over cohort age:
 clinically rather than by absconding, so it is a sub-probability schedule
 rather than a PMF.
 
-Thinning makes absconding a competing risk against the clinical exits, which
-[`accumulate_occupancy`](@ref) needs: unthinned, the schedules account for
-the whole admitted mass and the abscond flow removes it a second time.
+Thinning makes absconding a competing risk against the clinical exits.
+Unthinned, the schedules account for the whole admitted mass and the abscond
+flow removes it a second time.
 `κ = 0` returns the PMF unchanged.
 
 The hazard applies on every day of a stay, which is right for the rule-out
 schedule, since a background admission is never confirmed and so is at risk
-throughout. True-case schedules take [`abscond_thinned_flow`](@ref) instead.
+throughout. True cases are followed by [`bvd_in_care`](@ref) instead.
 """
 function abscond_thinned(pmf::AbstractVector, κ::Real)
     return vec(kernel_weights(_abscond_thinned_kernel(pmf, κ), 1))
@@ -1786,199 +1786,80 @@ function _abscond_thinned_kernel(pmf::AbstractVector, κ::Real)
 end
 
 """
-$(TYPEDSIGNATURES)
+    bvd_in_care(A_bvd, death_pmf, recover_pmf, cfr, κ, conf_hazard)
 
-Clinical discharge flow from `adm` on the length-of-stay schedule `pmf`, with
-absconding competing only while a cohort is still unconfirmed.
+True cases in care and their exits, by following each day's admissions.
+`A_bvd` holds one row of daily admissions per patch. Each day an unconfirmed
+patient carried in from the day before absconds with probability `κ`, and
+otherwise is confirmed with probability `h(t)`, the `conf_hazard`. A
+confirmed patient does not abscond. On its own clock, a cohort leaves by
+death or recovery on the stays `death_pmf` and `recover_pmf`, mixed by the
+in-care fatality `cfr`, with stay survival `S`
+([`clinical_stay_survival`](@ref)).
 
-[`accumulate_occupancy`](@ref) charges its abscond flow against the suspect
-sub-stock, so a confirmed patient cannot abscond. Each admission day is walked
-forward carrying two survivals: `U`, the probability still unconfirmed, which
-decays by `1 - conf_hazard` each day, and the abscond survival, which decays by
-`1 - κ U` and so stops decaying once a cohort is confirmed. A cohort admitted
-on day `t` contributes `pmf[d+1] * S(t, d)` to day `t + d`. Absconds are charged
-on the stock carried in from the previous day, so a cohort's admission day
-carries no abscond hazard.
-
-A `conf_hazard` of zero recovers [`abscond_thinned`](@ref) convolved with `adm`,
-and `κ = 0` recovers the plain [`convolve_delay`](@ref).
-"""
-function abscond_thinned_flow(
-        adm::AbstractVector, pmf::AbstractVector,
-        κ::Real, conf_hazard::AbstractVector
-    )
-    return first(abscond_thinned_flows(adm, pmf, adm, pmf, κ, conf_hazard))
-end
-
-"""
-    abscond_thinned_flows(adm1, pmf1, adm2, pmf2, κ, conf_hazard)
-
-The two [`abscond_thinned_flow`](@ref) flows that share an abscond rate and
-a confirmation hazard, walked in one pass. The cohort survival `S(t, d)`
-depends on neither the admissions nor the stay schedule, so the two flows
-run off one recurrence. Returns `(out1, out2)`.
-"""
-function abscond_thinned_flows(
-        adm1::AbstractVector, pmf1::AbstractVector,
-        adm2::AbstractVector, pmf2::AbstractVector,
-        κ::Real, conf_hazard::AbstractVector
-    )
-    n = length(adm1)
-    D = max(length(pmf1), length(pmf2))
-    T = promote_type(
-        eltype(adm1), eltype(pmf1), eltype(adm2), eltype(pmf2),
-        typeof(κ), eltype(conf_hazard)
-    )
-    n == 0 && return zeros(T, 0), zeros(T, 0)
-    ## The cohort admitted on day `u` is unconfirmed at lag `j` with
-    ## probability `Π_{i ≤ j} (1 - h[u + i - 1])`, the hazard read a day
-    ## late, and has not absconded at lag `d` with probability
-    ## `Π_{j ≤ d} (1 - κ unconf_j)`. The hazard, as change points, starts a
-    ## day late, its first day also covering day 1, and holds its last day
-    ## past the grid. The two stay schedules may differ in length, and each
-    ## flow is one stratum.
-    days = 1:n
-    late = TimeVarying(Pair.(days .+ (days .> 1), conf_hazard))
-    unconf = Survival(late; from = 1)
-    kernel = PerStratum([pmf1, pmf2]) * Survival(κ * unconf; from = 1)
-    return Convolution(TimeVarying(kernel, Primary()))((adm1, adm2))
-end
-
-"""
-    accumulate_occupancy(A_bvd, A_bg, deaths, recover, ruleout, κ, conf_hazard)
-
-Treatment-centre occupancy built as a forward day-by-day running balance of
-admission, discharge and abscond events, carved into a confirmed and a suspect
-sub-stock by a confirmation overlay.
-
-The clinical layer is label-independent and carried as two sub-stocks that sum
-to the total demand by construction. The occupied BVD true-case stock `O_bvd`
-accumulates `A_bvd` minus the BVD discharges (`deaths + recover`) and its share
-of the abscond outflow. The occupied non-case stock `O_bg` accumulates `A_bg`
-minus the rule-out exits (`ruleout`) and its share of the abscond outflow:
+An unconfirmed patient stays so for a day with probability
+`q(t) = (1 - κ)(1 - h(t))`, so of the cohort admitted on day `u` the share
+`Q(u, t) = Π_{u < j ≤ t} q(j)` is still unconfirmed on day `t`. With `r(t)`
+the chance that one is confirmed after day `t`, were they to stay to the end
+of the grid,
 
 ```math
-O_\\text{bvd}(t) = O_\\text{bvd}(t-1) + A_\\text{bvd}(t)
-    - \\text{deaths}(t) - \\text{recover}(t) - a_\\text{bvd}(t),
-\\qquad
-O_\\text{bg}(t) = O_\\text{bg}(t-1) + A_\\text{bg}(t)
-    - \\text{ruleout}(t) - a_\\text{bg}(t),
+r(t) = (1 - κ) h(t + 1) + q(t + 1)\\, r(t + 1),
 ```
 
-and the total demand is their sum `D(t) = O_bvd(t) + O_bg(t)` exactly. The
-abscond outflow `κ · O_susp(t-1)` drains the suspect (unconfirmed) pool only —
-confirmed patients do not abscond — and is split proportionally between its
-unconfirmed-BVD portion `O_bvd(t-1) − O_conf(t-1)` and the non-case portion
-`O_bg(t-1)`, the two parts of the suspect pool `O_susp(t-1)`:
+the share confirmed by day `t` is `r(u) - Q(u, t) r(t)`, and the stock in
+care is
 
 ```math
-a_\\text{bvd}(t) = κ\\,O_\\text{susp}(t-1)\\,
-    \\frac{O_\\text{bvd}(t-1) - O_\\text{conf}(t-1)}{O_\\text{susp}(t-1)},
-\\qquad
-a_\\text{bg}(t) = κ\\,O_\\text{susp}(t-1)\\,
-    \\frac{O_\\text{bg}(t-1)}{O_\\text{susp}(t-1)}.
+O_\\text{bvd}(t) = \\sum_{u \\le t} A_\\text{bvd}(u)\\, r(u)\\, S(t - u)
+    + (1 - r(t)) \\sum_{u \\le t} A_\\text{bvd}(u)\\, Q(u, t)\\, S(t - u).
 ```
 
-The confirmation overlay relabels occupied true cases at the daily hazard
-`conf_hazard(t) = τ_test · p_pos(t)` borrowed from the lab pipeline, so the
-confirmed sub-stock is the confirmed subset of `O_bvd`, never an extra
-compartment, draining at the confirmed share of the BVD discharges:
+The second sum is the unconfirmed stock, so the confirmed are always part of
+those in care. The deaths are the same with `cfr` times the stay to death in
+place of `S`.
 
-```math
-O_\\text{conf}(t) = O_\\text{conf}(t-1)
-    + \\text{conf\\_hazard}(t)\\,(O_\\text{bvd}(t-1) - O_\\text{conf}(t-1))
-    - (\\text{deaths}(t) + \\text{recover}(t))\\,
-        \\frac{O_\\text{conf}(t-1)}{O_\\text{bvd}(t-1)},
-```
-
-so `O_conf ≤ O_bvd ≤ D`. The suspect sub-stock is the remainder
-`O_susp(t) = D(t) − O_conf(t) = (O_bvd(t) − O_conf(t)) + O_bg(t) ≥ 0`, the
-not-yet-confirmed BVD occupancy plus the non-case rule-out occupancy, so
-`O_conf + O_susp = D` closes without a clamp. Each sub-stock is floored at zero,
-`O_conf` is clamped into `[0, O_bvd]`, and the abscond denominator `O_susp(t-1)`
-is floored with `eps` so a zero suspect pool gives a zero split. Returns
-`(; demand, O_bvd, O_conf, O_susp, abscond)`, each a length-`n` vector.
+Returns `(; deaths, in_care, unconfirmed)`: the national daily deaths, the
+stock by patch `(n_patches × n)` and the national unconfirmed stock.
 """
-function accumulate_occupancy(
-        A_bvd::AbstractVector, A_bg::AbstractVector,
-        deaths::AbstractVector, recover::AbstractVector,
-        ruleout::AbstractVector, κ::Real, conf_hazard::AbstractVector
+function bvd_in_care(
+        A_bvd::AbstractMatrix, death_pmf::AbstractVector,
+        recover_pmf::AbstractVector, cfr::Real, κ::Real,
+        conf_hazard::AbstractVector
     )
-    n = length(A_bvd)
-    T = promote_type(
-        eltype(A_bvd), eltype(A_bg), eltype(deaths),
-        eltype(recover), eltype(ruleout), typeof(κ), eltype(conf_hazard)
+    S = clinical_stay_survival(death_pmf, recover_pmf, cfr)
+    r = _confirmed_later(κ, conf_hazard)
+    h = TimeVarying(Pair.(eachindex(conf_hazard), conf_hazard))
+    still_unconfirmed(stay) = Convolution(
+        TimeVarying(
+            abscond_thinned(stay, κ) * Survival(h; from = 1), Primary()
+        )
     )
-    if n == 0
-        e = zeros(T, 0)
-        return (; demand = e, O_bvd = e, O_conf = e, O_susp = e, abscond = e)
-    end
-    ## The pools are the unconfirmed and confirmed true cases and the
-    ## non-case stock. Confirmation and absconding are shares of the previous
-    ## day's pools; admissions and rule-outs are counts capped by what a pool
-    ## holds. The discharges split across the true-case pools by the
-    ## previous day's confirmed share, and a pool's overshoot below zero is
-    ## charged to the other one, which is where the balance's clamps act.
-    hz = TimeVarying(conf_hazard)
-    ## The hazard is a rate times a borrowed hazard and the abscond rate's
-    ## prior has no upper bound, so either can pass one: the shares are
-    ## unbounded.
-    share = Share(; bounded = false)
-    flows = Depletion(
-        Flow(:unconf => :conf, hz; form = share),
-        Flow(:unconf => 0, κ; form = share),
-        Flow(:bg => 0, κ; form = share),
-        Flow(0 => :unconf, TimeVarying(A_bvd); form = Truncate()),
-        Flow(0 => :bg, TimeVarying(A_bg); form = Truncate()),
-        Flow(
-            (:unconf, :conf) => 0, TimeVarying(deaths .+ recover);
-            form = Split()
-        ),
-        Flow(:bg => 0, TimeVarying(ruleout); form = Truncate());
-        pools = (:unconf, :conf, :bg)
+    unconfirmed = still_unconfirmed(S)(A_bvd)
+    in_care = Convolution(S)(A_bvd .* r') .+ (1 .- r') .* unconfirmed
+    dying = cfr .* vec(sum(A_bvd; dims = 1))
+    deaths = still_unconfirmed(death_pmf)(
+        dying; gain = 1 .- r, add = Convolution(death_pmf)(dying .* r)
     )
-    ## `stop` sets the number of days. The clamp floors the unconfirmed
-    ## pool when its shares pass one.
-    floor_ = ComposableRecurrences.Transform(clamp, zero(T), T(Inf))
-    Y = Recurrence(; modifiers = (flows, floor_))(; stop = n)
-    return occupancy_outputs(Y, κ)
+    return (;
+        deaths, in_care, unconfirmed = vec(sum(unconfirmed; dims = 1)),
+    )
 end
 
-"""
-$(TYPEDSIGNATURES)
-
-The outputs of [`accumulate_occupancy`](@ref) from its three pools `Y`
-`(3 × n)`, unconfirmed and confirmed true cases and the non-case stock, and
-the abscond rate `κ`: the demand, the true-case, confirmed and suspect
-stocks, and the abscond flow off the previous day's suspect stock. One loop
-with its own reverse rule, in place of row copies and broadcasts.
-"""
-function occupancy_outputs(Y::AbstractMatrix, κ::Real)
-    n = size(Y, 2)
-    T = promote_type(eltype(Y), typeof(κ))
-    demand = Vector{T}(undef, n)
-    O_bvd = Vector{T}(undef, n)
-    O_conf = Vector{T}(undef, n)
-    O_susp = Vector{T}(undef, n)
-    abscond = Vector{T}(undef, n)
-    prev = zero(T)
-    @inbounds for t in 1:n
-        u, c, b = Y[1, t], Y[2, t], Y[3, t]
-        O_conf[t] = c
-        O_bvd[t] = u + c
-        O_susp[t] = u + b
-        demand[t] = u + c + b
-        abscond[t] = κ * prev
-        prev = u + b
-    end
-    return (; demand, O_bvd, O_conf, O_susp, abscond)
+## `r(t)` of [`bvd_in_care`](@ref), a recurrence run back from the last day.
+function _confirmed_later(κ::Real, conf_hazard::AbstractVector)
+    h = reverse(conf_hazard[2:end])
+    r = Recurrence([one(κ)])(
+        (1 - κ) .* (1 .- h); history = [zero(κ)], add = (1 - κ) .* h
+    )
+    return reverse([zero(eltype(r)); r])
 end
 
 """
     clinical_stay_survival(death_pmf, recover_pmf, cfr)
 
 Clinical-stay survival of the BVD discharge mixture, indexed from cohort age 0,
-matching the discharge balance [`accumulate_occupancy`](@ref) runs. An admitted
+with absconding left out. An admitted
 true case leaves by death (weight `cfr`, the in-care fatality `CFR_iso`) on the
 admission→death stay or by recovery (weight `1 − cfr`) on the admission→recovery
 stay, so the cumulative discharge fraction by age `d` is `G(d) = Σ_{j=0}^{d}
@@ -1990,11 +1871,11 @@ S_\\text{clin}(d) = 1 - G(d) = \\Pr(\\text{still in a bed after day } d),
 ```
 
 so `S_clin[d+1]` is the probability the case has not yet been discharged by the
-end of day `d`. This is the per-cohort weight the running-balance BVD stock
-carries: with no absconds `O_bvd(t) = Σ_{u ≤ t} A_bvd(u) · S_clin(t − u)`. The
-discharge-complement `P(stay > d)`, rather than the inclusive `P(stay ≥ d)`,
-keeps the two-clock confirmed sub-stock `≤ O_bvd` by construction. The two
-PMFs need not share a length. Each contributes zero beyond its support, so
+end of day `d`. With no absconds the BVD stock is
+`Σ_{u ≤ t} A_bvd(u) · S_clin(t − u)`, and [`bvd_in_care`](@ref) adds the
+absconds and the confirmation. The PMFs are the plain delays: a thinned one
+sums to less than one, and its survival would keep the absconded in a bed.
+The two PMFs need not share a length. Each contributes zero beyond its support, so
 the result takes the longer length.
 """
 function clinical_stay_survival(
@@ -2008,129 +1889,40 @@ function clinical_stay_survival(
 end
 
 """
-    two_clock_confirmed(A_bvd, conf_hazard, S_clin)
+    incare_census(demand, confirmed, κ, offset)
 
-Cohort-tracked confirmed-in-care sub-stock. A true-case admission cohort
-admitted on day `u` (`A_bvd[u]`) contributes to the confirmed stock on day `t`
-only once it has been confirmed and while it has not yet clinically departed:
-
-```math
-O_\\text{conf}(t) = \\sum_{u \\le t} A_\\text{bvd}(u)\\,
-    \\text{CDF}_\\text{conf}(u, t)\\, S_\\text{clin}(t - u),
-```
-
-a product of two clocks running from admission. The confirmation clock is
-the per-cohort cumulative confirmation probability under the time-varying
-daily hazard `conf_hazard(t) = τ_test · p_pos(t)` borrowed from the lab
-pipeline, with exposure from the day after admission:
-
-```math
-\\text{CDF}_\\text{conf}(u, t) = 1 - \\prod_{j = u+1}^{t}\\bigl(1 -
-    \\text{conf\\_hazard}(j)\\bigr),
-```
-
-so a just-admitted cohort (`u = t`) has `CDF_conf = 0`. The clinical clock
-is the BVD stay survival `S_clin(d) = P(stay > d)`
-([`clinical_stay_survival`](@ref)), so
-`Σ_{u ≤ t} A_bvd(u) · S_clin(t − u)` reconstructs the abscond-free BVD
-stock. The confirmed-and-present cohort is a subset of the present
-cohort, so `O_conf ≤ O_bvd` holds by construction, without the
-proportional split's mean-field approximation: a true case that dies
-before its test returns is never counted as confirmed. Returns the
-length-`n` confirmed-in-care sub-stock. [`incare_census`](@ref) forms the
-suspect sub-stock as the demand remainder `D − O_conf`.
-"""
-function two_clock_confirmed(
-        A_bvd::AbstractVector, conf_hazard::AbstractVector,
-        S_clin::AbstractVector
-    )
-    n = length(A_bvd)
-    T = promote_type(eltype(A_bvd), eltype(conf_hazard), eltype(S_clin))
-    L = length(S_clin)
-    n == 0 && return zeros(T, 0)
-    ## The cohort admitted on day `u` is confirmed by lag `d` with
-    ## probability `1 - Π_{j ≤ d} (1 - h[u + j])`; the hazard holds its last
-    ## day past the grid, as change points do.
-    h = TimeVarying(Pair.(1:n, conf_hazard))
-    confirmed = S_clin * (1 - Survival(h; from = 1))
-    return Convolution(TimeVarying(confirmed, Primary()))(A_bvd)
-end
-
-"""
-    incare_census(demand, O_bvd, O_conf_raw, κ, offset)
-
-Confirmed and suspect in-care census of the treatment-flow model. The
-two-clock confirmed stock `O_conf_raw` ([`two_clock_confirmed`](@ref)) is
-clamped into `[0, O_bvd]`, and the suspect stock is the demand remainder
-`O_susp(t) = max(D(t) − O_conf(t), 0)`. Absconds drain the previous day's
-suspect stock, `κ · O_susp(t − 1)`, with none on day 1. The census total
-adds the reclassification offset to the demand, and the suspect census is
-`max(total − O_conf, 0)`.
+Confirmed and suspect in-care census of the treatment-flow model, from the
+bed `demand` and the `confirmed` stock. Absconds drain the previous day's
+suspect stock, `κ (D(t - 1) − O_conf(t - 1))`, with none on day 1. The
+census total adds the reclassification offset to the demand, and the
+suspect census is that total less the confirmed.
 
 Returns `(; confirmed, suspect, abscond, total)`, each a length-`n` vector.
 """
 function incare_census(
-        demand::AbstractVector, O_bvd::AbstractVector,
-        O_conf_raw::AbstractVector, κ::Real, offset::AbstractVector
+        demand::AbstractVector, confirmed::AbstractVector, κ::Real,
+        offset::AbstractVector
     )
-    return _incare_census(Val(false), demand, O_bvd, O_conf_raw, κ, offset)
+    n = length(demand)
+    T = promote_type(
+        eltype(demand), eltype(confirmed), typeof(κ), eltype(offset)
+    )
+    abscond = zeros(T, n)
+    suspect = Vector{T}(undef, n)
+    total = Vector{T}(undef, n)
+    @inbounds for t in 1:n
+        t > 1 && (abscond[t] = κ * (demand[t - 1] - confirmed[t - 1]))
+        ## The offset is fitted and can be larger than the stock it corrects,
+        ## which the floor turns into an empty census.
+        total[t] = max(demand[t] + offset[t], zero(T))
+        suspect[t] = max(total[t] - confirmed[t], zero(T))
+    end
+    return (; confirmed, suspect, abscond, total)
 end
 
 ## `x` as a vector of `ref`'s element type when a generator path has left it
 ## untyped, and as it is otherwise.
 _typed_as(x, ref) = eltype(x) === Any ? convert(Vector{eltype(ref)}, x) : x
-
-## Branch flags of the census, one bit per `clamp`/`max` side. `clamp`
-## returns its argument on a tie with either bound, and `max` passes a tie to
-## its second argument, the zero floor.
-const _CEN_CONF_X = 0x01
-const _CEN_CONF_HI = 0x02
-const _CEN_UNCONF = 0x04
-const _CEN_SUSP = 0x08
-
-## The forward pass of `incare_census`. With `Val(true)` it also returns the
-## un-offset suspect stock and the branch flags for each day, which the
-## Mooncake rule in `src/mooncake_rules.jl` reads.
-function _incare_census(
-        ::Val{record}, demand, O_bvd, O_conf_raw, κ, offset
-    ) where {record}
-    n = length(demand)
-    T = promote_type(
-        eltype(demand), eltype(O_bvd), eltype(O_conf_raw), typeof(κ),
-        eltype(offset)
-    )
-    confirmed = Vector{T}(undef, n)
-    suspect = Vector{T}(undef, n)
-    abscond = Vector{T}(undef, n)
-    total = Vector{T}(undef, n)
-    unconf = record ? Vector{T}(undef, n) : nothing
-    flags = record ? Vector{UInt8}(undef, n) : nothing
-    z = zero(T)
-    susp_prev = z
-    @inbounds for t in 1:n
-        x = O_conf_raw[t]
-        hi = O_bvd[t]
-        c = clamp(x, z, hi)
-        x_u = demand[t] - c
-        u = max(x_u, z)
-        tot = demand[t] + offset[t]
-        x_s = tot - c
-        confirmed[t] = c
-        suspect[t] = max(x_s, z)
-        abscond[t] = t == 1 ? z : κ * susp_prev
-        total[t] = tot
-        if record
-            f = x > hi ? _CEN_CONF_HI : (x < z ? 0x00 : _CEN_CONF_X)
-            x_u > z && (f |= _CEN_UNCONF)
-            x_s > z && (f |= _CEN_SUSP)
-            unconf[t] = u
-            flags[t] = f
-        end
-        susp_prev = u
-    end
-    y = (; confirmed, suspect, abscond, total)
-    return record ? (y, unconf, flags) : y
-end
 
 ## The national `occupied`, floored at zero, shared out on the patches'
 ## `demand`, equally when there is no demand.
@@ -2293,57 +2085,6 @@ function _patch_background_stock(
 end
 
 """
-    _share_out(stock, demand)
-
-The daily `demand` shared across the rows of `stock` in proportion to each
-day's column, equally on a day with no stock. Each column sums to that day's
-demand.
-"""
-function _share_out(stock::AbstractMatrix, demand::AbstractVector)
-    np, n = size(stock)
-    T = promote_type(eltype(stock), eltype(demand))
-    out = Matrix{T}(undef, np, n)
-    z = zero(T)
-    @inbounds for t in 1:n
-        tot = z
-        for p in 1:np
-            tot += stock[p, t]
-        end
-        for p in 1:np
-            out[p, t] = tot > z ? demand[t] * stock[p, t] / tot : demand[t] / np
-        end
-    end
-    return out
-end
-
-"""
-Per-patch latent bed demand for the province splits: the national demand
-`demand` shared out by each patch's approximate stock. The stock is the
-patch's BVD admissions `A_bvd` (`_patch_bvd_admissions`) through the
-clinical-stay survival
-`S_clin`, plus its share of the national non-BVD admissions `A_bg`
-(`w[p]`, or `w[p, t]` by day as in `_patch_admissions`) through the
-rule-out stay `ruleout_pmf` and the abscond rate `κ`. The national
-stock in [`treatment_flow_model`](@ref) carries the confirmation dynamics; the
-patches share them, so they cancel in the shares approximately rather than
-exactly, and the split needs the stays alone, one convolution per patch rather
-than a copy of the flow machinery. Returns an `(n_patches × n)` matrix whose
-columns sum to `demand`; an equal split of the reports gives equal halves.
-"""
-function _patch_demand(
-        A_bvd::AbstractMatrix, A_bg::AbstractVector,
-        w::AbstractVecOrMat, S_clin::AbstractVector,
-        ruleout_pmf::AbstractVector, κ::Real, demand::AbstractVector
-    )
-    stock = convolve_delay(
-        A_bvd, S_clin; add = _patch_background_stock(
-            A_bg, w, _background_stay_survival(ruleout_pmf, κ)
-        )
-    )
-    return _share_out(stock, demand)
-end
-
-"""
 DRC treatment-centre patient-flow likelihood. Occupancy is built as a running
 balance of latent admission, discharge and abscond events rather than a
 convolution. The "Patients en isolement" figure is the daily occupied-bed
@@ -2362,14 +2103,15 @@ label-independent, so a true case can die before confirmation. A BVD true case
 leaves by death (weight `CFR_iso`) on the admission→death stay or recovery
 (weight `1 − CFR_iso`) on the admission→recovery stay. A non-BVD admission
 rules out on the rule-out stay. Absconds drain the suspect pool at
-`κ · O_susp(t−1)`. The total latent demand is the running balance
+`κ · O_susp(t−1)`. The total latent demand satisfies the balance
 
 ```math
 D(t) = D(t-1) + A(t) - \\text{deaths}(t) - \\text{recoveries}(t)
        - \\text{rule-outs}(t) - \\text{absconds}(t),
 ```
 
-with `A = A_bvd + A_bg`. The in-care deaths flow is suspect and confirmed
+with `A = A_bvd + A_bg`, and is built by following each day's admissions
+([`bvd_in_care`](@ref)). The in-care deaths flow is suspect and confirmed
 combined (the Tableau 6 `décédés` row), scored directly and not gated by
 confirmation. The in-care fatality `CFR_iso = logistic(logit(CFR) + β_iso)`
 adjusts the infection CFR to the admitted population by a sampled modifier
@@ -2666,63 +2408,38 @@ in-care fraction and the daily series for forecasting and replication.
     ## link), so the daily chance stays below one.
     conf_hazard = .-expm1.(ρ_conf .* log1p.(.-borrowed_hazard))
 
-    ## Label-independent clinical discharge events. Deaths and recoveries
-    ## split `A_bvd` by `CFR_iso`, and rule-outs discharge `A_bg`. Each
-    ## schedule is thinned by the abscond survival so absconding competes with
-    ## the clinical exits instead of adding to them. True cases stop being at
-    ## risk once confirmed, so theirs carry the confirmation hazard
-    ## ([`abscond_thinned_flow`](@ref)). Background admissions are never
-    ## confirmed, so a flat cohort-age thinning is exact for the rule-outs
-    ## ([`abscond_thinned`](@ref)).
-    deaths_daily, recover_daily = abscond_thinned_flows(
-        CFR_iso .* A_bvd, death_los_state.pmf,
-        (one(CFR_iso) - CFR_iso) .* A_bvd, recovery_los_state.pmf,
-        κ, conf_hazard
+    ## The true cases in care and their exits, by following each day's
+    ## admissions. Absconding competes with the clinical exits, and stops
+    ## once a patient is confirmed. The patches' admissions sum to the
+    ## national ones, so one pass gives both.
+    A_bvd_patch = by_patch ?
+        _patch_bvd_admissions(
+            bvd_reports_matrix, patch_ascertainment, p_iso_bvd, p_drc,
+            adm_delay_state.pmf
+        ) : reshape(A_bvd, 1, :)
+    bvd_care = bvd_in_care(
+        A_bvd_patch, death_los_state.pmf, recovery_los_state.pmf, CFR_iso, κ,
+        conf_hazard
     )
+    deaths_daily = bvd_care.deaths
+    ## Background admissions are never confirmed, so a flat cohort-age
+    ## thinning is exact for them ([`abscond_thinned`](@ref)).
     ruleout_daily = Convolution(
         _abscond_thinned_kernel(ruleout_los_state.pmf, κ)
     )(A_bg)
-    ## Still-in-a-bed survival for the two-clock confirmed sub-stock below.
-    ## `two_clock_confirmed` takes one schedule for every cohort, so it cannot
-    ## carry the admission-day-dependent abscond survival the flows above use.
-    ## The flat cohort-age thinning over-discounts by the confirmed share,
-    ## second order against the confirmation hazard the sub-stock is built
-    ## from.
-    dpmf = abscond_thinned(death_los_state.pmf, κ)
-    rpmf = abscond_thinned(recovery_los_state.pmf, κ)
-
-    ## Forward running-balance occupancy: total demand and the BVD/non-case
-    ## stocks. The scored abscond flow is recomputed below off the two-clock
-    ## suspect stock.
-    acc = accumulate_occupancy(
-        A_bvd, A_bg, deaths_daily, recover_daily,
-        ruleout_daily, κ, conf_hazard
-    )
-    demand_raw = acc.demand
-    O_bvd = acc.O_bvd
-
-    ## Two-clock confirmed-in-care sub-stock: cohort-tracked
-    ## confirmed-and-present prevalence, exact in the fast-death tail where
-    ## the running balance's proportional drain is only mean-field. Demand
-    ## and `O_bvd` stay as `accumulate_occupancy` built them, while `O_conf`
-    ## (and `O_susp = D − O_conf`) is replaced.
-    S_clin = clinical_stay_survival(dpmf, rpmf, CFR_iso)
-    O_conf_raw = two_clock_confirmed(A_bvd, conf_hazard, S_clin)
-    demand = _typed_as(demand_raw, C)
+    bg_stay = _background_stay_survival(ruleout_los_state.pmf, κ)
+    O_bvd = vec(sum(bvd_care.in_care; dims = 1))
+    demand = _typed_as(O_bvd .+ convolve_delay(A_bg, bg_stay), C)
+    O_conf = _typed_as(O_bvd .- bvd_care.unconfirmed, C)
 
     ## Per-patch admissions, bed demand and capacity for the province
-    ## splits and the province forecast. The
-    ## demand is the national demand shared out by each patch's stock of
-    ## admissions through the stays. The capacity is the national walk times
+    ## splits and the province forecast. The demand is each patch's own
+    ## stock in care. The capacity is the national walk times
     ## a daily share centred on each patch's cumulative admissions
     ## ([`patch_capacity_share_model`](@ref)). The stock falls as patients
     ## leave; the cumulative admissions never fall. With one patch both are
     ## the national series as one row.
     if by_patch
-        A_bvd_patch = _patch_bvd_admissions(
-            bvd_reports_matrix, patch_ascertainment, p_iso_bvd, p_drc,
-            adm_delay_state.pmf
-        )
         ## The background admissions are shared by a daily walk where the
         ## province admissions are scored, so a move in a province's share
         ## of them has a province term and need not move the national ratio
@@ -2743,10 +2460,8 @@ in-care fraction and the daily series for forecasting and replication.
             bg_adm_level_sd = zero(eltype(C))
             bg_adm_walk_sd = zero(eltype(C))
         end
-        demand_patch = _patch_demand(
-            A_bvd_patch, A_bg, bg_adm_share, S_clin,
-            ruleout_los_state.pmf, κ, demand
-        )
+        demand_patch = bvd_care.in_care .+
+            _patch_background_stock(A_bg, bg_adm_share, bg_stay)
         admit_patch = _patch_admissions(A_bvd_patch, A_bg, bg_adm_share)
         cap_share_state ~ to_submodel(patch_capacity(admit_patch))
         cap_shares = cap_share_state.s
@@ -2764,13 +2479,9 @@ in-care fraction and the daily series for forecasting and replication.
     ## Reclassification offset Δ(t), added to the modelled census total only.
     ## Demand (the diagnostic) stays the un-offset latent stock.
     occ_offset = _typed_as(occ_break_offset, C)
-    ## `O_conf ≤ O_bvd` holds by construction; the census clamps it to guard
-    ## any prior draw. Absconds drain the two-clock suspect stock, and the
-    ## confirmed and suspect census means sum to the offset total.
-    census = incare_census(
-        demand, _typed_as(O_bvd, C), _typed_as(O_conf_raw, C), κ,
-        occ_offset
-    )
+    ## Absconds drain the suspect stock, and the confirmed and suspect census
+    ## means sum to the offset total.
+    census = incare_census(demand, O_conf, κ, occ_offset)
     abscond_daily = census.abscond
     occ_obs_total = census.total
     conf_split = census.confirmed
@@ -2889,10 +2600,8 @@ in-care fraction and the daily series for forecasting and replication.
         missing : collect(Int.(suspect_incare_history.counts))
     suspect_incare_obs ~ to_submodel(
         vintage_increments_model(
-            [
-                max(susp_split[clamp(Int(d), 1, n)], zero(eltype(susp_split)))
-                    for d in si_days
-            ], _sim_obs(simulated, :suspect_incare_obs, si_obs), k
+            [susp_split[clamp(Int(d), 1, n)] for d in si_days],
+            _sim_obs(simulated, :suspect_incare_obs, si_obs), k
         )
     )
     ## Optional daily Tableau 6 flow likelihoods, each a no-op on empty history.
@@ -2981,7 +2690,7 @@ in-care fraction and the daily series for forecasting and replication.
     incare_cfr_modifier := β_iso
     treatment_overall_los := overall_los
     conf_incare_T = isempty(conf_split) ? z0 : conf_split[nc]
-    susp_incare_T = isempty(susp_split) ? z0 : max(susp_split[nc], z0)
+    susp_incare_T = isempty(susp_split) ? z0 : susp_split[nc]
     conf_incare_rate = safe_rate(conf_incare_T)
     susp_incare_rate = safe_rate(susp_incare_T)
     expected_confirmed_incare := conf_incare_rate
@@ -3015,7 +2724,7 @@ in-care fraction and the daily series for forecasting and replication.
         occupancy_split_rho, capacity_split_rho, admissions_split_rho,
         background_admission_level_sd = bg_adm_level_sd,
         background_admission_walk_sd = bg_adm_walk_sd,
-        deaths_daily, recover_daily, ruleout_daily, admit_daily,
+        deaths_daily, ruleout_daily, admit_daily,
         abscond_daily,
         break_steps = b, break_offset = occ_break_offset,
         break_grid_days,

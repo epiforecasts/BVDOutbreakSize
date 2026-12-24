@@ -243,7 +243,7 @@ end
     flow = fill(1.0, n)
     state = (;
         occupancy_mean = fill(100.0, n), admit_patch, demand_patch,
-        capacity_patch, deaths_daily = flow, recover_daily = flow,
+        capacity_patch, deaths_daily = flow,
         ruleout_daily = flow, abscond_daily = flow, demand = fill(100.0, n),
         admit_daily = vec(sum(admit_patch; dims = 1)),
         occupancy_split_rho = 0.05, admissions_split_rho = 0.05, k_flow = 10.0,
@@ -335,7 +335,7 @@ end
     state = (;
         occupancy_mean = fill(μ, n), admit_patch = patch,
         demand_patch = patch, capacity_patch = fill(1.0e5, 3, n),
-        deaths_daily = flow, recover_daily = flow, ruleout_daily = flow,
+        deaths_daily = flow, ruleout_daily = flow,
         abscond_daily = flow, demand = fill(μ, n), admit_daily = fill(μ, n),
         occupancy_split_rho = 0.05, admissions_split_rho = 0.05, k_flow,
     )

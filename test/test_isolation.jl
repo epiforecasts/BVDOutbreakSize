@@ -203,213 +203,144 @@ end
     @test all(C_T .> 0)
 end
 
-@testitem "accumulate_occupancy: balance closes and stays non-negative" begin
-    using BVDOutbreakSize: accumulate_occupancy, convolve_delay
-    death_pmf = [0.0, 0.1, 0.2, 0.3, 0.2, 0.2]
-    recover_pmf = vcat(zeros(6), [0.2, 0.3, 0.3, 0.2])
-    ruleout_pmf = [0.0, 0.3, 0.4, 0.3]
-    CFR_iso = 0.35
+@testsnippet CareCohorts begin
+    using BVDOutbreakSize: bvd_in_care, clinical_stay_survival,
+        _background_stay_survival, abscond_thinned,
+        convolve_delay, discretise_censored, lognormal_meansd
 
-    ## A constant admission inflow with simple discharge series builds a
-    ## non-negative running balance; the confirmed sub-stock is a subset of
-    ## the occupied BVD stock and the suspect sub-stock is the complement, so
-    ## the two sum to the total demand on every day.
-    n = 30
-    A_bvd = fill(4.0, n)
-    A_bg = fill(6.0, n)
-    deaths = convolve_delay(CFR_iso .* A_bvd, death_pmf)
-    recover = convolve_delay((1 - CFR_iso) .* A_bvd, recover_pmf)
-    ruleout = convolve_delay(A_bg, ruleout_pmf)
-    conf_hazard = fill(0.55, n)
-    acc = accumulate_occupancy(
-        A_bvd, A_bg, deaths, recover, ruleout, 0.01,
-        conf_hazard
-    )
-    @test all(acc.demand .>= -1.0e-9)
-    @test all(acc.O_conf .>= -1.0e-9)
-    @test all(acc.O_susp .>= -1.0e-9)
-    ## Confirmed is a subset of the occupied BVD stock.
-    @test all(acc.O_conf .<= acc.O_bvd .+ 1.0e-9)
-    ## Suspect + confirmed = total demand.
-    @test all(abs.(acc.O_conf .+ acc.O_susp .- acc.demand) .< 1.0e-6)
-    ## A zero confirmation hazard leaves the confirmed sub-stock empty.
-    acc0 = accumulate_occupancy(
-        A_bvd, A_bg, deaths, recover, ruleout, 0.01,
-        zeros(n)
-    )
-    @test all(acc0.O_conf .== 0)
-    @test all(acc0.O_susp .≈ acc0.demand)
+    ## The two stays, the case-fatality ratio and the stay survival.
+    death = discretise_censored(lognormal_meansd(8.0, 6.0), 60)
+    recovery = discretise_censored(lognormal_meansd(15.0, 8.0), 60)
+    cfr = 0.3
+    stay = clinical_stay_survival(death, recovery, cfr)
 
-    ## Declining-occupancy regime: a rising-then-falling admission series so the
-    ## stock peaks and then drains, with a non-trivial abscond rate. A
-    ## total-only abscond accounting can let `O_bvd` exceed `D` and silently
-    ## lose mass; with the two sub-stocks each draining their own share of
-    ## absconds the invariant `O_conf + O_susp == D` must hold across the
-    ## whole grid, including the declining tail, with both sub-stocks
-    ## non-negative and the confirmed subset never exceeding the demand.
-    m = 60
-    t = 1:m
-    ramp = @. 30.0 * exp(-((t - 18.0)^2) / (2 * 8.0^2))  # rise then fall
-    A_bvd_d = 0.6 .* ramp
-    A_bg_d = 0.4 .* ramp
-    deaths_d = convolve_delay(CFR_iso .* A_bvd_d, death_pmf)
-    recover_d = convolve_delay((1 - CFR_iso) .* A_bvd_d, recover_pmf)
-    ruleout_d = convolve_delay(A_bg_d, ruleout_pmf)
-    conf_hazard_d = fill(0.4, m)
-    acc_d = accumulate_occupancy(
-        A_bvd_d, A_bg_d, deaths_d, recover_d, ruleout_d, 0.02, conf_hazard_d
-    )
-    @test all(acc_d.demand .>= -1.0e-9)
-    @test all(acc_d.O_conf .>= -1.0e-9)
-    @test all(acc_d.O_susp .>= -1.0e-9)
-    @test all(acc_d.O_conf .<= acc_d.O_bvd .+ 1.0e-9)
-    @test all(acc_d.O_bvd .<= acc_d.demand .+ 1.0e-9)
-    @test all(abs.(acc_d.O_conf .+ acc_d.O_susp .- acc_d.demand) .< 1.0e-6)
-    ## The series declines, so the tail exercises the regime where a
-    ## total-only accounting would lose mass.
-    peak = argmax(acc_d.demand)
-    @test peak < m
-    @test acc_d.demand[end] < acc_d.demand[peak]
+    ## The stocks of a national series: in care, and not yet confirmed.
+    function in_care(A, h, κ)
+        x = reshape(A, 1, :)
+        r = bvd_in_care(x, death, recovery, cfr, κ, h)
+        ## The recoveries are the deaths with the two exits swapped.
+        recoveries = bvd_in_care(x, recovery, death, 1 - cfr, κ, h).deaths
+        return (; r..., recoveries, total = vec(r.in_care))
+    end
+
+    ## Every cohort followed a day at a time: of those carried in from the
+    ## day before the unconfirmed abscond at `κ`, the rest of them are
+    ## confirmed at `h`, and deaths and recoveries leave on their own clock.
+    function follow(A, h, κ)
+        n = length(A)
+        unconfirmed, confirmed, absconds, exits = (zeros(n) for _ in 1:4)
+        for a in 1:n
+            u, c = 1.0, 0.0
+            for d in 0:min(length(stay) - 1, n - a)
+                t = a + d
+                if d > 0
+                    absconds[t] += A[a] * stay[d] * κ * u
+                    u *= 1 - κ
+                    c += h[t] * u
+                    u *= 1 - h[t]
+                end
+                left = (d == 0 ? 1.0 : stay[d]) - stay[d + 1]
+                exits[t] += A[a] * left * (u + c)
+                unconfirmed[t] += A[a] * stay[d + 1] * u
+                confirmed[t] += A[a] * stay[d + 1] * c
+            end
+        end
+        return (; unconfirmed, confirmed, absconds, exits)
+    end
+
+    n = 260
+    days = 1:n
+    admitted = @. 12 * exp(-((days - 120)^2) / 2500) + 0.2 * (days < 180)
+    changing = @. 0.02 + 0.5 / (1 + exp(-(days - 110) / 12))
 end
 
-@testitem "accumulate_occupancy: abscond rate above one floors pools" begin
-    using BVDOutbreakSize: accumulate_occupancy, convolve_delay
-    ## The abscond rate's prior has no upper bound, so a warm-up proposal
-    ## can pass one. The balance then drains each pool past zero and the
-    ## floors hold it there rather than raising.
-    n = 40
-    t = 1:n
-    A_bvd = @. 4.0 + 2.0 * sin(t / 5)
-    A_bg = fill(3.0, n)
-    deaths = convolve_delay(0.35 .* A_bvd, [0.0, 0.2, 0.5, 0.3])
-    recover = convolve_delay(0.65 .* A_bvd, [0.0, 0.0, 0.4, 0.6])
-    ruleout = convolve_delay(A_bg, [0.0, 0.5, 0.5])
-    conf_hazard = fill(0.3, n)
-    acc = accumulate_occupancy(
-        A_bvd, A_bg, deaths, recover, ruleout, 1.9, conf_hazard
-    )
-    @test all(isfinite, acc.demand)
-    @test all(acc.demand .>= 0)
-    @test all(acc.O_conf .>= 0)
-    @test all(acc.O_susp .>= 0)
-    @test all(acc.O_conf .<= acc.O_bvd .+ 1.0e-9)
-    @test all(abs.(acc.O_conf .+ acc.O_susp .- acc.demand) .< 1.0e-6)
-    ## Absconding at a higher rate leaves fewer in care.
-    low = accumulate_occupancy(
-        A_bvd, A_bg, deaths, recover, ruleout, 0.5, conf_hazard
-    )
-    @test sum(acc.demand) < sum(low.demand)
+@testitem "bvd_in_care matches cohorts followed day by day" setup = [
+    CareCohorts,
+] begin
+    for κ in (0.0, 0.01, 0.1, 0.5), h in (fill(0.05, n), ones(n), changing)
+        exact = follow(admitted, h, κ)
+        got = in_care(admitted, h, κ)
+        @test got.unconfirmed ≈ exact.unconfirmed
+        @test got.total .- got.unconfirmed ≈ exact.confirmed
+        @test got.deaths .+ got.recoveries ≈ exact.exits
+    end
 end
 
-@testitem "clinical_stay_survival: complement matches stock balance" begin
-    using BVDOutbreakSize: clinical_stay_survival, accumulate_occupancy,
-        convolve_delay
-    ## The clinical-stay survival is the complement of the mixed discharge CDF,
-    ## `S_clin(d) = 1 − Σ_{j≤d}(CFR·death_pmf + (1−CFR)·recover_pmf)`.
-    ## With no same-day discharge it starts at 1, non-increasing toward 0.
+@testitem "bvd_in_care: confirmed patients are part of those in care" setup = [
+    CareCohorts,
+] begin
+    for κ in (0.0, 0.01, 0.1, 0.9), h in (fill(0.3, n), ones(n), changing)
+        got = in_care(admitted, h, κ)
+        @test all(>=(0), got.unconfirmed)
+        @test all(got.total .>= got.unconfirmed .- 1.0e-12)
+    end
+    ## Nobody is confirmed at a zero hazard, or on the day of admission.
+    none = in_care(admitted, zeros(n), 0.02)
+    @test none.total ≈ none.unconfirmed
+    @test none.total ≈ convolve_delay(
+        admitted, stay .* 0.98 .^ (0:(length(stay) - 1))
+    )
+    one_day = [10.0; zeros(n - 1)]
+    first_day = in_care(one_day, fill(0.4, n), 0.02)
+    @test first_day.total[1] == first_day.unconfirmed[1]
+    @test first_day.total[2] > first_day.unconfirmed[2]
+    ## Everyone leaves in the end, the absconded included.
+    @test first_day.total[70] < 1.0e-9
+    ## Rows are patches, and the exits and the unconfirmed are their sum.
+    both = bvd_in_care(
+        [admitted'; 2 .* admitted'], death, recovery, cfr, 0.02, changing
+    )
+    alone = in_care(admitted, changing, 0.02)
+    @test both.in_care ≈ [alone.total'; 2 .* alone.total']
+    for k in (:deaths, :unconfirmed)
+        @test both[k] ≈ 3 .* alone[k]
+    end
+    ## With no absconding the exits are the plain convolutions.
+    plain = in_care(admitted, changing, 0.0)
+    @test plain.deaths ≈ convolve_delay(cfr .* admitted, death)
+    @test plain.recoveries ≈ convolve_delay((1 - cfr) .* admitted, recovery)
+    ## Confirming patients sooner leaves more of them to the clinical exits.
+    exits(h) = sum(in_care(one_day, fill(h, n), 0.05).deaths)
+    @test issorted(exits.((0.0, 0.1, 0.3, 0.6, 1.0)))
+end
+
+@testitem "care flows account for every admission" setup = [CareCohorts] begin
+    ## Deaths, recoveries, rule-outs and absconds sum to the admissions once
+    ## every cohort has left.
+    long = [admitted; zeros(120)]
+    h = [changing; fill(changing[end], 120)]
+    ruleout = discretise_censored(lognormal_meansd(4.0, 2.0), 30)
+    for κ in (0.0, 0.01, 0.1)
+        care = in_care(long, h, κ)
+        ruled_out = convolve_delay(long, abscond_thinned(ruleout, κ))
+        background = convolve_delay(
+            long, _background_stay_survival(ruleout, κ)
+        )
+        suspects = care.unconfirmed .+ background
+        out = sum(care.deaths) + sum(care.recoveries) + sum(ruled_out) +
+            κ * sum(suspects)
+        @test out ≈ 2 * sum(long)
+    end
+end
+
+@testitem "clinical_stay_survival is the share still in a bed" begin
+    using BVDOutbreakSize: clinical_stay_survival
     death_pmf = [0.0, 0.3, 0.35, 0.2, 0.1, 0.05]
     recover_pmf = vcat(zeros(8), [0.15, 0.25, 0.3, 0.2, 0.1])
-    CFR = 0.45
-    S = clinical_stay_survival(death_pmf, recover_pmf, CFR)
+    S = clinical_stay_survival(death_pmf, recover_pmf, 0.45)
     @test S[1] ≈ 1.0
-    @test all(diff(S) .<= 1.0e-12)             # non-increasing
-    @test all(S .>= -1.0e-12)                  # non-negative
-    @test S[end] ≈ 0.0 atol = 1.0e-9           # everyone discharged by the tail
+    @test all(diff(S) .<= 1.0e-12)
+    @test S[end] ≈ 0.0 atol = 1.0e-9
     @test length(S) == max(length(death_pmf), length(recover_pmf))
-
-    ## Cohort identity: the abscond-free occupied BVD stock the running balance
-    ## builds equals the survival-weighted admission convolution with exactly
-    ## this `S_clin`, so the two-clock weight is the stock's own per-cohort
-    ## weight (not the inclusive `P(stay ≥ d)` tail).
-    n = 40
-    t = 1:n
-    A_bvd = 0.6 .* (@. 25.0 * exp(-((t - 16.0)^2) / (2 * 7.0^2)))
-    A_bg = 0.4 .* (@. 25.0 * exp(-((t - 16.0)^2) / (2 * 7.0^2)))
-    deaths = convolve_delay(CFR .* A_bvd, death_pmf)
-    recover = convolve_delay((1 - CFR) .* A_bvd, recover_pmf)
-    ruleout = convolve_delay(A_bg, [0.0, 0.3, 0.4, 0.3])
-    ## No absconds → the BVD stock is exactly the cohort survival
-    ## reconstruction.
-    acc0 = accumulate_occupancy(
-        A_bvd, A_bg, deaths, recover, ruleout, 0.0,
-        fill(0.3, n)
-    )
-    @test all(abs.(acc0.O_bvd .- convolve_delay(A_bvd, S)) .< 1.0e-8)
 end
 
-@testitem "two_clock_confirmed: cohort split is a subset of the BVD stock" begin
-    using BVDOutbreakSize: two_clock_confirmed, clinical_stay_survival,
-        accumulate_occupancy, convolve_delay
-    death_pmf = [0.0, 0.3, 0.35, 0.2, 0.1, 0.05]      # fast death
-    recover_pmf = vcat(zeros(8), [0.15, 0.25, 0.3, 0.2, 0.1])  # slow recover
-    CFR = 0.45
-    S = clinical_stay_survival(death_pmf, recover_pmf, CFR)
-
-    n = 60
-    t = 1:n
-    A_bvd = 0.6 .* (@. 25.0 * exp(-((t - 20.0)^2) / (2 * 9.0^2)))
-    A_bg = 0.4 .* (@. 25.0 * exp(-((t - 20.0)^2) / (2 * 9.0^2)))
-    deaths = convolve_delay(CFR .* A_bvd, death_pmf)
-    recover = convolve_delay((1 - CFR) .* A_bvd, recover_pmf)
-    ruleout = convolve_delay(A_bg, [0.0, 0.3, 0.4, 0.3])
-    conf_hazard = [d < 8 ? 0.05 : 0.3 for d in 1:n]
-
-    ## Zero abscond: the raw cohort confirmed stock is a strict subset of the
-    ## occupied BVD stock everywhere, no clamp needed. The two clocks are
-    ## both referenced to admission, so the confirmed-and-present cohort can
-    ## never exceed the present cohort.
-    acc0 = accumulate_occupancy(
-        A_bvd, A_bg, deaths, recover, ruleout, 0.0,
-        conf_hazard
-    )
-    raw0 = two_clock_confirmed(A_bvd, conf_hazard, S)
-    @test all(raw0 .<= acc0.O_bvd .+ 1.0e-9)
-    @test all(raw0 .>= -1.0e-9)
-
-    ## A zero confirmation hazard leaves the confirmed sub-stock empty.
-    @test all(two_clock_confirmed(A_bvd, zeros(n), S) .== 0)
-
-    ## A just-admitted cohort is never already confirmed: with a single
-    ## admission on day 1 only, the confirmed stock on day 1 is exactly 0 (the
-    ## hazard applies from the next day), and it then rises as the cohort
-    ## confirms while it survives.
-    A1 = vcat([10.0], zeros(n - 1))
-    o1 = two_clock_confirmed(A1, fill(0.4, n), S)
-    @test o1[1] == 0
-    @test o1[2] > 0
-
-    ## Monotone in the hazard: a uniformly higher hazard confirms more of the
-    ## surviving cohort, so the confirmed stock is pointwise at least as large.
-    lo = two_clock_confirmed(A_bvd, fill(0.1, n), S)
-    hi = two_clock_confirmed(A_bvd, fill(0.5, n), S)
-    @test all(hi .>= lo .- 1.0e-9)
-
-    ## Fast-death tail: against the proportional-share split, the two-clock
-    ## confirmed share is lower early because cases that die before confirming
-    ## are excluded from the confirmed pool.
-    ## The proportional split drains the confirmed pool at the pool-average
-    ## discharge rate, over-attributing confirmed deaths in the early
-    ## fast-death window.
-    O_conf_prop = acc0.O_conf
-    O_bvd = acc0.O_bvd
-    early = 3:12
-    share_prop = [O_bvd[i] > 0 ? O_conf_prop[i] / O_bvd[i] : 0.0 for i in early]
-    share_tc = [O_bvd[i] > 0 ? raw0[i] / O_bvd[i] : 0.0 for i in early]
-    @test all(share_tc .<= share_prop .+ 1.0e-9)
-    @test sum(share_tc) < sum(share_prop)
-end
-
-@testitem "isolation abscond: driven by the two-clock suspect stock" begin
+@testitem "isolation abscond: driven by the suspect stock" begin
     using BVDOutbreakSize: treatment_flow_model
     using Turing: returned
     using Random: MersenneTwister
-    ## The scored abscond flow is `κ · O_susp(t-1)` off the two-clock suspect
-    ## stock `O_susp = demand − two-clock O_conf`, not the proportional-share
-    ## suspect `accumulate_occupancy` carries. With no manual occupancy break
-    ## the returned `suspect_incare` census is that two-clock `O_susp` (no
-    ## offset), so the abscond flow must be a one-day-lagged multiple of it. A
-    ## non-zero confirmation hazard makes the two-clock and proportional splits
-    ## differ, so this pins the wiring onto the two-clock stock.
+    ## The scored abscond flow is `κ · O_susp(t-1)` off the suspect stock
+    ## `O_susp = demand − O_conf`. With no manual occupancy break the returned
+    ## `suspect_incare` census is that stock.
     n = 40
     t = 1:n
     bvd_reports_daily = @. 20.0 * exp(-((t - 18.0)^2) / (2 * 6.0^2))
@@ -427,19 +358,19 @@ end
     ab = st.abscond_daily
     κ = st.abscond_frac
     ## The suspect stock the abscond flow multiplies is the demand remainder
-    ## after the two-clock confirmed sub-stock, `O_susp = D − O_conf`.
+    ## after the confirmed stock, `O_susp = D − O_conf`.
     ## Reconstruct it from the returned demand and confirmed census, not from
     ## `suspect_incare`, so the pin still holds under a non-zero occupancy-break
     ## offset (the census carries the offset; the abscond stock does not).
     O_susp = st.demand .- st.confirmed_incare
     ## Day 1 has no prior stock, so no abscond outflow.
     @test ab[1] == 0
-    ## Every later day is exactly the two-clock suspect lagged one day, scaled
+    ## Every later day is exactly the suspect stock lagged one day, scaled
     ## by the abscond fraction.
     @test all(abs(ab[i] - κ * O_susp[i - 1]) < 1.0e-9 for i in 2:n)
     ## With no occupancy break the returned suspect census is that same stock.
     @test st.suspect_incare ≈ O_susp
-    ## The flow responds to the two-clock confirmed pool: with a non-zero
+    ## The flow responds to the confirmed pool: with a non-zero
     ## hazard the confirmed sub-stock is populated, so the suspect stock sits
     ## strictly below the total demand and the abscond outflow is below
     ## `κ · demand(t-1)`.
@@ -933,219 +864,4 @@ end
     ## The mass removed is the abscond share, so what remains is what leaves
     ## clinically.
     @test sum(out) < 1.0
-end
-
-@testitem "abscond_thinned_flow nests the simpler schedules" begin
-    using BVDOutbreakSize: abscond_thinned_flow, abscond_thinned, convolve_delay
-
-    n = 40
-    adm = [10.0 + t for t in 1:n]
-    pmf = [0.4, 0.3, 0.2, 0.1]
-    ## No absconding is the plain convolution.
-    @test abscond_thinned_flow(adm, pmf, 0.0, fill(0.2, n)) ≈
-        convolve_delay(adm, pmf)
-    ## Nothing is ever confirmed, so every day of every stay is at risk and the
-    ## flat cohort-age thinning is recovered. The admission day carries no
-    ## hazard in either form.
-    @test abscond_thinned_flow(adm, pmf, 0.05, zeros(n)) ≈
-        convolve_delay(adm, abscond_thinned(pmf, 0.05))
-end
-
-@testitem "abscond_thinned_flow stops the hazard at confirmation" begin
-    using BVDOutbreakSize: abscond_thinned_flow
-
-    n = 30
-    adm = zeros(n)
-    adm[1] = 100.0
-    pmf = fill(0.1, 10)
-    ## A cohort confirmed immediately never absconds, so its whole schedule is
-    ## discharged clinically. A cohort never confirmed loses the abscond share.
-    certain = abscond_thinned_flow(adm, pmf, 0.1, ones(n))
-    never = abscond_thinned_flow(adm, pmf, 0.1, zeros(n))
-    @test sum(certain) ≈ 100.0
-    @test sum(never) < 100.0
-    ## A partial hazard sits between the two, and higher confirmation always
-    ## leaves more of the cohort to the clinical exits.
-    mids = [
-        sum(abscond_thinned_flow(adm, pmf, 0.1, fill(h, n)))
-            for h in (0.0, 0.1, 0.3, 0.6, 1.0)
-    ]
-    @test issorted(mids)
-end
-
-@testitem "clinical exits and absconds partition the admitted cohorts" begin
-    ## The conservation claim behind the thinning: over a horizon long enough
-    ## for every cohort to resolve, deaths plus recoveries plus the BVD share of
-    ## absconds account for `A_bvd`, and rule-outs plus the background share
-    ## account for `A_bg`, leaving no stock behind.
-    using BVDOutbreakSize: accumulate_occupancy, convolve_delay,
-        discretise_censored, abscond_thinned,
-        abscond_thinned_flow
-    using Distributions: Gamma
-
-    n = 400
-    A_bvd = [60.0 * exp(-0.5 * ((t - 90) / 35)^2) for t in 1:n]
-    A_bg = [90.0 * exp(-0.5 * ((t - 90) / 35)^2) for t in 1:n]
-    mk(m, s) = discretise_censored(Gamma((m / s)^2, s^2 / m), 60)
-    pd, pr, pro = mk(9.0, 5.0), mk(14.0, 6.0), mk(4.0, 2.0)
-    admitted = sum(A_bvd) + sum(A_bg)
-
-    ## With nothing ever confirmed the whole stay is at abscond risk, which is
-    ## what the schedules assume, so the partition closes exactly.
-    for κ in (0.0, 0.0063, 0.02, 0.05)
-        conf = zeros(n)
-        dd = abscond_thinned_flow(0.44 .* A_bvd, pd, κ, conf)
-        rr = abscond_thinned_flow(0.56 .* A_bvd, pr, κ, conf)
-        ro = convolve_delay(A_bg, abscond_thinned(pro, κ))
-        acc = accumulate_occupancy(A_bvd, A_bg, dd, rr, ro, κ, conf)
-        @test sum(dd) + sum(rr) + sum(ro) + sum(acc.abscond) ≈ admitted
-        @test acc.demand[end] < 1.0e-8
-    end
-
-    ## Under a positive confirmation hazard the balance charges `κ` against its
-    ## aggregate suspect stock rather than the per-cohort unconfirmed survival
-    ## the schedules carry, so a small residual remains. At the fitted abscond
-    ## rate it is well under a tenth of a per cent of admissions.
-    conf = fill(0.18, n)
-    dd = abscond_thinned_flow(0.44 .* A_bvd, pd, 0.0063, conf)
-    rr = abscond_thinned_flow(0.56 .* A_bvd, pr, 0.0063, conf)
-    ro = convolve_delay(A_bg, abscond_thinned(pro, 0.0063))
-    acc = accumulate_occupancy(A_bvd, A_bg, dd, rr, ro, 0.0063, conf)
-    total = sum(dd) + sum(rr) + sum(ro) + sum(acc.abscond)
-    @test abs(admitted - total) / admitted < 1.0e-3
-    ## A flat cohort-age thinning leaves a residual an order of magnitude
-    ## larger, and strands it as occupancy that never clears.
-    fd = convolve_delay(0.44 .* A_bvd, abscond_thinned(pd, 0.0063))
-    fr = convolve_delay(0.56 .* A_bvd, abscond_thinned(pr, 0.0063))
-    facc = accumulate_occupancy(A_bvd, A_bg, fd, fr, ro, 0.0063, conf)
-    flat = sum(fd) + sum(fr) + sum(ro) + sum(facc.abscond)
-    @test abs(admitted - flat) > 10 * abs(admitted - total)
-    @test facc.demand[end] > 10 * acc.demand[end]
-end
-
-@testitem "thinning keeps the occupied stock off zero as absconding rises" begin
-    ## The pathology the thinning removes: with an unthinned schedule the
-    ## running balance is drained below zero on a declining tail and clipped,
-    ## which flattens the likelihood. With it, the stock stays positive at
-    ## every abscond rate.
-    using BVDOutbreakSize: accumulate_occupancy, convolve_delay,
-        discretise_censored, abscond_thinned,
-        abscond_thinned_flow
-    using Distributions: Gamma
-
-    n = 210
-    A_bvd = [60.0 * exp(-0.5 * ((t - 90) / 35)^2) for t in 1:n]
-    A_bg = [90.0 * exp(-0.5 * ((t - 90) / 35)^2) for t in 1:n]
-    mk(m, s) = discretise_censored(Gamma((m / s)^2, s^2 / m), 60)
-    pd, pr, pro = mk(9.0, 5.0), mk(14.0, 6.0), mk(4.0, 2.0)
-    conf = fill(0.18, n)
-
-    for κ in (0.0, 0.0063, 0.02, 0.05, 0.1)
-        acc = accumulate_occupancy(
-            A_bvd, A_bg,
-            abscond_thinned_flow(0.44 .* A_bvd, pd, κ, conf),
-            abscond_thinned_flow(0.56 .* A_bvd, pr, κ, conf),
-            convolve_delay(A_bg, abscond_thinned(pro, κ)), κ, conf
-        )
-        window = findall(t -> A_bvd[t] + A_bg[t] > 0.5, 1:n)
-        @test all(acc.demand[t] > 1.0e-9 for t in window)
-        @test all(acc.O_conf .<= acc.O_bvd .+ 1.0e-8)
-        @test all(acc.O_susp .>= -1.0e-8)
-    end
-end
-
-@testitem "an unthinned schedule does drain the stock to zero" begin
-    ## The control for the item above: without thinning, the same inputs floor
-    ## the stock on a declining tail, and more days floor as the abscond rate
-    ## rises.
-    using BVDOutbreakSize: accumulate_occupancy, convolve_delay,
-        discretise_censored
-    using Distributions: Gamma
-
-    n = 210
-    A_bvd = [60.0 * exp(-0.5 * ((t - 90) / 35)^2) for t in 1:n]
-    A_bg = [90.0 * exp(-0.5 * ((t - 90) / 35)^2) for t in 1:n]
-    mk(m, s) = discretise_censored(Gamma((m / s)^2, s^2 / m), 60)
-    deaths = convolve_delay(0.44 .* A_bvd, mk(9.0, 5.0))
-    recover = convolve_delay(0.56 .* A_bvd, mk(14.0, 6.0))
-    ruleout = convolve_delay(A_bg, mk(4.0, 2.0))
-    conf = fill(0.18, n)
-
-    floored(κ) = count(
-        <=(1.0e-12),
-        accumulate_occupancy(
-            A_bvd, A_bg, deaths, recover, ruleout, κ,
-            conf
-        ).demand
-    )
-
-    @test floored(0.0) < floored(0.02)
-    @test floored(0.02) <= floored(0.1)
-end
-
-@testitem "accumulate_occupancy: the balance's equations, clamps binding" begin
-    using BVDOutbreakSize: accumulate_occupancy
-    ## The balance as its docstring writes it, one day at a time off the
-    ## previous day's stocks.
-    function balance(A, Ab, dth, rec, ro, κ, h)
-        Ob, Og, Oc, Os = 0.0, 0.0, 0.0, 0.0
-        out = (;
-            demand = Float64[], O_bvd = Float64[], O_conf = Float64[],
-            O_susp = Float64[], abscond = Float64[],
-        )
-        for t in eachindex(A)
-            unconf = max(Ob - Oc, 0.0)
-            ab = κ * Os
-            ab_bvd = Os > 0 ? ab * unconf / Os : 0.0
-            ab_bg = Os > 0 ? ab * Og / Os : 0.0
-            out_bvd = dth[t] + rec[t]
-            share = Ob > 0 ? Oc / Ob : 0.0
-            Ob_t = max(Ob + A[t] - out_bvd - ab_bvd, 0.0)
-            Og_t = max(Og + Ab[t] - ro[t] - ab_bg, 0.0)
-            Oc_t = clamp(Oc + h[t] * unconf - out_bvd * share, 0.0, Ob_t)
-            Os_t = max(Ob_t + Og_t - Oc_t, 0.0)
-            push!(out.demand, Ob_t + Og_t)
-            push!(out.O_bvd, Ob_t)
-            push!(out.O_conf, Oc_t)
-            push!(out.O_susp, Os_t)
-            push!(out.abscond, ab)
-            Ob, Og, Oc, Os = Ob_t, Og_t, Oc_t, Os_t
-        end
-        return out
-    end
-    n = 40
-    A = 20 .* exp.(-(((1:n) .- 15) ./ 6) .^ 2) .+ 0.5
-    Ab = fill(3.0, n)
-    lag(x) = vcat(0.0, x[1:(end - 1)])
-    cases = (
-        ## Discharges and rule-outs larger than the stocks they leave.
-        (
-            lag(A) .* 0.7 .+ 2.0, lag(A) .* 0.6, lag(Ab) .* 1.6, 0.3,
-            fill(0.4, n),
-        ),
-        ## A confirmation hazard above one.
-        (
-            lag(A) .* 0.2, lag(A) .* 0.3, lag(Ab) .* 0.8, 0.05,
-            1.2 .+ 0.3 .* sin.(1:n),
-        ),
-    )
-    ## Empty stocks: no admissions for the first days, so the suspect pool
-    ## is zero, and discharges arriving while the true-case stock is zero.
-    A0 = vcat(zeros(5), A[6:end])
-    Ab0 = vcat(zeros(5), Ab[6:end])
-    empty = (
-        vcat(zeros(2), fill(1.0, 4), lag(A0)[7:end] .* 0.3),
-        lag(A0) .* 0.3, lag(Ab0) .* 0.5, 0.1, fill(0.4, n),
-    )
-    runs = ((A, Ab, cases[1]), (A, Ab, cases[2]), (A0, Ab0, empty))
-    for (adm, adm_bg, (dth, rec, ro, κ, h)) in runs
-        got = accumulate_occupancy(adm, adm_bg, dth, rec, ro, κ, h)
-        ref = balance(adm, adm_bg, dth, rec, ro, κ, h)
-        for k in keys(ref)
-            @test isapprox(
-                getproperty(got, k), getproperty(ref, k);
-                rtol = 1.0e-12, atol = 1.0e-12
-            )
-        end
-    end
 end

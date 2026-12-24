@@ -5,8 +5,7 @@ using LinearAlgebra: cholesky, Symmetric, I, Diagonal, diag,
     issuccess, LowerTriangular, dot, BLAS
 using ComposableRecurrences: ComposableRecurrences, Recurrence, Convolution,
     PerStratum, TimeVarying, Primary, Depletion, Redistribute,
-    Allocate, Flow, Share, Split, Truncate, Derived, Survival, Pressure,
-    Trace, kernel_weights, delay_masses, window_sums, Normalised, Increments,
+    Allocate, Derived, Survival, Pressure, Trace, kernel_weights, delay_masses, window_sums, Normalised, Increments,
     exponential_history
 ## Loaded for ComposableRecurrences' dual-number extension, which takes the
 ## local derivatives of `Derived` parameters.

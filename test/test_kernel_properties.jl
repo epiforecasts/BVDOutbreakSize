@@ -53,21 +53,6 @@ end
     @test size(convolve_delay(zeros(3, 0), pmf(rng, 4))) == (3, 0)
 end
 
-@testitem "_share_out: each day's demand split on the stocks" setup = [
-    KernelProperties,
-] begin
-    using BVDOutbreakSize: _share_out
-    rng = Xoshiro(3)
-    stock = rand(rng, 4, 30)
-    stock[:, 7] .= 0
-    demand = 100 .* rand(rng, 30)
-    out = _share_out(stock, demand)
-    @test vec(sum(out; dims = 1)) ≈ demand
-    @test out[:, 3] ≈ demand[3] .* stock[:, 3] ./ sum(stock[:, 3])
-    ## A day with no stock splits its demand equally.
-    @test out[:, 7] ≈ fill(demand[7] / 4, 4)
-end
-
 @testitem "patch_rt_matrix: the national Rt scaled by each patch's deviation" setup = [
     KernelProperties,
 ] begin
@@ -204,57 +189,17 @@ end
     @test at_size(float(PROVINCE_POPULATIONS[1]), 1.0e6) < 0.9
 end
 
-@testitem "abscond thinning: nests the plain convolution" setup = [
-    KernelProperties,
-] begin
-    using BVDOutbreakSize: abscond_thinned, abscond_thinned_flows,
-        convolve_delay
-    rng = Xoshiro(4)
-    adm, w, h = rand(rng, 40) .* 10, pmf(rng, 15), 0.3 .* rand(rng, 40)
-    adm2, w2 = rand(rng, 40) .* 5, pmf(rng, 20)
-    ## No absconding is the plain convolution; with no confirmation every
-    ## cohort thins at `κ` per day of age.
-    o1, o2 = abscond_thinned_flows(adm, w, adm2, w2, 0.0, h)
-    @test o1 ≈ convolve_delay(adm, w)
-    @test o2 ≈ convolve_delay(adm2, w2)
-    @test first(abscond_thinned_flows(adm, w, adm2, w2, 0.1, zeros(40))) ≈
-        convolve_delay(adm, abscond_thinned(w, 0.1))
-    ## Absconding only removes, and a confirmation hazard slows it.
-    t1, _ = abscond_thinned_flows(adm, w, adm2, w2, 0.1, h)
-    @test all(>=(0), t1)
-    @test all(t1 .<= o1 .+ 1.0e-12)
-    @test all(
-        t1 .>= first(abscond_thinned_flows(adm, w, adm2, w2, 0.1, zeros(40))) .-
-            1.0e-12
-    )
-end
-
-@testitem "two_clock_confirmed: the confirmation clock's limits" setup = [
-    KernelProperties,
-] begin
-    using BVDOutbreakSize: two_clock_confirmed, convolve_delay
-    rng = Xoshiro(5)
-    A = rand(rng, 30) .* 10
-    S = reverse(cumsum(pmf(rng, 12)))
-    @test all(iszero, two_clock_confirmed(A, zeros(30), S))
-    ## A hazard of one confirms every cohort the day after admission, so
-    ## the confirmed stock is the whole stock less that day's admissions.
-    @test two_clock_confirmed(A, ones(30), S) ≈
-        convolve_delay(A, S) .- A .* S[1]
-end
-
 @testitem "incare_census: a four-day case" begin
     using BVDOutbreakSize: incare_census
-    ## Day 3's confirmed stock exceeds the BVD stock and clamps to it, and
-    ## day 4's is negative and clamps to zero.
+    ## On day 3 the correction is larger than the stock it corrects, which
+    ## leaves an empty census.
     D = [10.0, 12.0, 8.0, 5.0]
-    O_bvd = [6.0, 7.0, 4.0, 3.0]
-    x = [2.0, 3.0, 5.0, -1.0]
+    confirmed = [2.0, 3.0, 4.0, 0.0]
     Δ = [0.0, 1.0, -9.0, 0.0]
-    c = incare_census(D, O_bvd, x, 0.1, Δ)
-    @test c.confirmed == [2.0, 3.0, 4.0, 0.0]
+    c = incare_census(D, confirmed, 0.1, Δ)
+    @test c.confirmed == confirmed
     @test c.abscond ≈ [0.0, 0.8, 0.9, 0.4]
-    @test c.total == [10.0, 13.0, -1.0, 5.0]
+    @test c.total == [10.0, 13.0, 0.0, 5.0]
     @test c.suspect == [8.0, 10.0, 0.0, 5.0]
 end
 

@@ -318,76 +318,11 @@ function Mooncake.rrule!!(
 end
 
 
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(incare_census), Array{<:Mooncake.IEEEFloat},
-        Array{<:Mooncake.IEEEFloat}, Array{<:Mooncake.IEEEFloat},
-        Mooncake.IEEEFloat, Array{<:Mooncake.IEEEFloat},
-    },
-)
-
-## Adjoint of the in-care census. Per day, with `c = clamp(x, 0, O_bvd)`,
-## `u = max(D − c, 0)` and `s = max(D + Δ − c, 0)`,
-##
-##     c̄ = ȳ_conf − s̄ [s side] − ū [u side],   ū = κ · ā[t + 1],
-##     D̄ += s̄ [s side] + ū [u side],   Δ̄ += s̄ [s side] + t̄ot,
-##     D̄ += t̄ot,   κ̄ += ā[t + 1] · u,
-##
-## and `c̄` goes to `x` or to `O_bvd` by the side the clamp took.
-function Mooncake.rrule!!(
-        ::CoDual{typeof(incare_census)},
-        demand::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        O_bvd::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        O_conf_raw::CoDual{<:Array{<:Mooncake.IEEEFloat}},
-        κ::CoDual{<:Mooncake.IEEEFloat},
-        offset::CoDual{<:Array{<:Mooncake.IEEEFloat}}
-    )
-    κp = primal(κ)
-    D̄ = tangent(demand)
-    B̄ = tangent(O_bvd)
-    X̄ = tangent(O_conf_raw)
-    Δ̄ = tangent(offset)
-    y, unconf, flags = _incare_census(
-        Val(true), primal(demand), primal(O_bvd), primal(O_conf_raw), κp,
-        primal(offset)
-    )
-    ȳ = map(zero, y)
-    function incare_census_pullback!!(::NoRData)
-        Tf = eltype(y.total)
-        κ̄ = zero(Tf)
-        n = length(flags)
-        @inbounds for t in 1:n
-            f = flags[t]
-            gs = f & _CEN_SUSP != 0 ? ȳ.suspect[t] : zero(Tf)
-            ā = t < n ? ȳ.abscond[t + 1] : zero(Tf)
-            κ̄ += ā * unconf[t]
-            gu = f & _CEN_UNCONF != 0 ? κp * ā : zero(Tf)
-            gtot = ȳ.total[t] + gs
-            D̄[t] += gtot + gu
-            Δ̄[t] += gtot
-            gc = ȳ.confirmed[t] - gs - gu
-            if f & _CEN_CONF_X != 0
-                X̄[t] += gc
-            elseif f & _CEN_CONF_HI != 0
-                B̄[t] += gc
-            end
-        end
-        return NoRData(), NoRData(), NoRData(), NoRData(),
-            convert(typeof(κp), κ̄), NoRData()
-    end
-    return CoDual(y, ȳ), incare_census_pullback!!
-end
-
-# Per-patch treatment kernels: the national demand shared on the patch
-# stocks, and the two daily share matrices.
+# The two daily share matrices of the per-patch treatment kernels.
 
 const _FloatMat = Matrix{<:Mooncake.IEEEFloat}
 const _FloatVector = Vector{<:Mooncake.IEEEFloat}
 
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx, Tuple{typeof(_share_out), _FloatMat, _FloatVector}
-)
 Mooncake.@is_primitive(
     Mooncake.MinimalCtx,
     Tuple{
@@ -403,47 +338,6 @@ Mooncake.@is_primitive(
         Vector{<:Integer},
     }
 )
-
-## Per day, with `tot = Σ_p s_p > 0` and `m = Σ_p ȳ_p s_p / tot`,
-##
-##     d̄ += m,    s̄_p += (d / tot) (ȳ_p − m),
-##
-## and on a day with no stock the equal split passes `Σ_p ȳ_p / np` to `d`.
-function Mooncake.rrule!!(
-        ::CoDual{typeof(_share_out)}, stock::CoDual{<:_FloatMat},
-        demand::CoDual{<:_FloatVector}
-    )
-    S, dm = primal(stock), primal(demand)
-    S̄, d̄ = tangent(stock), tangent(demand)
-    y = _share_out(S, dm)
-    ȳ = zero(y)
-    function share_out_pullback!!(::NoRData)
-        np, n = size(S)
-        T = eltype(y)
-        @inbounds for t in 1:n
-            tot = zero(T)
-            m = zero(T)
-            for p in 1:np
-                tot += S[p, t]
-                m += ȳ[p, t] * S[p, t]
-            end
-            if tot > zero(T)
-                m /= tot
-                d̄[t] += m
-                c = dm[t] / tot
-                for p in 1:np
-                    S̄[p, t] += c * (ȳ[p, t] - m)
-                end
-            else
-                for p in 1:np
-                    d̄[t] += ȳ[p, t] / np
-                end
-            end
-        end
-        return NoRData(), NoRData(), NoRData()
-    end
-    return CoDual(y, ȳ), share_out_pullback!!
-end
 
 ## `s = softmax_p(log(C + a0) + δ)` per day, with `C` the running sum of the
 ## admissions. With `l̄_p = s_p (s̄_p − Σ_q s̄_q s_q)`,
@@ -945,45 +839,6 @@ function Mooncake.rrule!!(
         return NoRData(), NoRData(), NoRData(), NoRData(), NoRData()
     end
     return out, zone_import_fraction_pullback!!
-end
-
-## The occupancy outputs from its pools: each output is a sum of pool
-## rows, and the abscond flow is `κ` times the previous day's suspect stock.
-Mooncake.@is_primitive(
-    Mooncake.MinimalCtx,
-    Tuple{
-        typeof(occupancy_outputs), Matrix{<:Mooncake.IEEEFloat},
-        Mooncake.IEEEFloat,
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(occupancy_outputs)}, Y::CoDual, κ::CoDual
-    )
-    Yp, κp = primal(Y), primal(κ)
-    out = zero_fcodual(occupancy_outputs(Yp, κp))
-    ȳ = tangent(out)
-    function occupancy_outputs_pullback!!(::NoRData)
-        Ȳ = tangent(Y)
-        n = size(Yp, 2)
-        κ̄ = zero(κp)
-        @inbounds for t in 1:n
-            d̄ = ȳ.demand[t]
-            ū = d̄ + ȳ.O_bvd[t] + ȳ.O_susp[t]
-            c̄ = d̄ + ȳ.O_bvd[t] + ȳ.O_conf[t]
-            b̄ = d̄ + ȳ.O_susp[t]
-            if t < n
-                ā = ȳ.abscond[t + 1]
-                κ̄ += ā * (Yp[1, t] + Yp[3, t])
-                ū += ā * κp
-                b̄ += ā * κp
-            end
-            Ȳ[1, t] += ū
-            Ȳ[2, t] += c̄
-            Ȳ[3, t] += b̄
-        end
-        return NoRData(), NoRData(), κ̄
-    end
-    return out, occupancy_outputs_pullback!!
 end
 
 ## The read-out of the health-zone renewal: shares, forces and infections

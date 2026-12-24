@@ -21,16 +21,14 @@
     using Distributions: _logpdf
     using BVDOutbreakSize: convolve_delay, convolve_pmf, interpolate_knots,
         knot_days, renewal_infections, patch_infections, NegBinomialVector,
-        abscond_thinned, abscond_thinned_flows, two_clock_confirmed,
-        clinical_stay_survival, accumulate_occupancy, incare_census,
+        abscond_thinned, bvd_in_care, clinical_stay_survival, incare_census,
         onset_report_cdf_table, onset_report_anchor_series,
         onset_report_moments, StudentTVector,
         BetaBinomialVector, censoring_cap, euler_lotka_r,
         zone_share_renewal_kernel, zone_pre_convolution, zone_window_reports,
         zone_gravity_kernel, zone_import_fraction, zone_share_outputs,
         zone_split_inputs,
-        occupancy_outputs,
-        _share_out, _admission_centred_shares,
+        _admission_centred_shares,
         _background_admission_shares, sum_to_zero_basis,
         _embedded_sum_to_zero_basis, knot_days, bin_row_increments,
         patch_rt_matrix, future_knot_days, importation_epsilon_matrix,
@@ -40,45 +38,12 @@
     ## A positive PMF of length `L` with total mass `mass`.
     pmf(rng, L; mass = 1.0) = (p = rand(rng, L) .+ 0.1; p .* (mass / sum(p)))
 
-    ## Admissions, discharges and a confirmation hazard shaped like the
-    ## treatment-flow model's. `dmult` above one discharges more than was
-    ## admitted, so the stocks sit on their zero floors. No BVD admissions on
-    ## the last day under a high flat hazard `hflat` confirms more than the
-    ## stock holds, so the confirmed clamp takes its upper side there. It is
-    ## the last day only, because the next day's `max(O_bvd − O_conf, 0)`
-    ## would sit on its tie, where finite differences straddle the kink.
-    function occupancy_args(
-            rng, n; dmult = 1.0, κ = 0.02, stop = n, hflat = nothing
-        )
-        days = 1:n
-        A_bvd = @. 20 * exp(-((days - n / 2) / 20)^2) + 0.5
-        A_bvd[(stop + 1):end] .= 0
-        A_bg = @. 30 * exp(-((days - n / 2) / 30)^2) + 2.0
-        deaths = dmult .* convolve_delay(0.4 .* A_bvd, pmf(rng, 15))
-        recover = dmult .* convolve_delay(0.6 .* A_bvd, pmf(rng, 20))
-        ruleout = dmult .* convolve_delay(A_bg, pmf(rng, 8))
-        h = isnothing(hflat) ? 0.1 .+ 0.3 .* abs.(sin.(days ./ 7)) :
-            fill(hflat, n)
-        return (A_bvd, A_bg, deaths, recover, ruleout, κ, h)
-    end
-
-    ## In-care census inputs cycling through five kinds of day, each clear of
-    ## its tie: the two-clock stock inside `[0, O_bvd]`, above `O_bvd`, below
-    ## zero, above the demand, and above a total a negative offset takes to
-    ## zero.
+    ## In-care census inputs, with an offset that takes every fifth day's
+    ## total below zero, clear of the kink.
     function census_args(rng, n; κ = 0.02)
         D = 50 .+ 100 .* rand(rng, n)
-        O_bvd = 0.6 .* D
-        x = O_bvd .* (0.2 .+ 0.6 .* rand(rng, n))
-        Δ = zeros(n)
-        for t in 1:n
-            r = t % 5
-            r == 1 && (x[t] = 1.3 * O_bvd[t])
-            r == 2 && (x[t] = -5.0)
-            r == 3 && (D[t] = 0.5 * x[t])
-            r == 4 && (Δ[t] = -D[t])
-        end
-        return (D, O_bvd, x, κ, Δ)
+        Δ = [t % 5 == 4 ? -2 * D[t] : 0.0 for t in 1:n]
+        return (D, D .* (0.2 .+ 0.6 .* rand(rng, n)), κ, Δ)
     end
 
     ## Stick-breaking rows for groups of the given sizes: each group's shares
@@ -183,8 +148,8 @@
     ## primitive, and the speed item leaves them out.
     const PACKAGE_KERNELS = (
         convolve_delay, convolve_pmf, renewal_infections, patch_infections,
-        abscond_thinned, clinical_stay_survival, abscond_thinned_flows,
-        two_clock_confirmed, accumulate_occupancy, onset_report_cdf_table,
+        abscond_thinned, clinical_stay_survival, bvd_in_care,
+        incare_census, onset_report_cdf_table,
         onset_report_anchor_series, zone_share_renewal_kernel,
         zone_pre_convolution, bin_row_increments, zone_window_reports,
         euler_lotka_r,
@@ -252,11 +217,6 @@
         add!(
             "8 × 260, D = 42", convolve_delay, rand(rng, 8, 260) .+ 0.1,
             pmf(rng, 42); perf = true
-        )
-        add!("4 × 30", _share_out, rand(rng, 4, 30) .+ 0.1, 100 .* rand(rng, 30))
-        add!(
-            "8 × 260", _share_out, rand(rng, 8, 260) .+ 0.1,
-            100 .* rand(rng, 260); perf = true
         )
         add!(
             "4 × 30", _admission_centred_shares, 5 .* rand(rng, 4, 30),
@@ -416,39 +376,24 @@
         add!("κ = 0", abscond_thinned, pmf(rng, 15), 0.0)
         add!("L = 45", abscond_thinned, pmf(rng, 45), 0.05; perf = true)
 
-        ## Leading zero admissions. The first two cases swap which schedule
-        ## is longer. In the third the first schedule is longer than the
-        ## series, so every cohort it admits is truncated.
-        adm(n) = [zeros(3); abs.(randn(rng, n - 3)) .+ 0.5]
-        for (l1, l2) in ((15, 9), (9, 15), (50, 12))
+        ## Leading zero admissions, with either stay the longer one, stays
+        ## longer than the series, and hazards of exactly 0 and 1.
+        function care_args(np, n, l1, l2)
+            A = abs.(randn(rng, np, n)) .+ 0.5
+            A[:, 1:3] .= 0
+            h = 0.05 .+ 0.3 .* rand(rng, n)
+            h[[5, 6]] .= (0.0, 1.0)
+            return (A, pmf(rng, l1), pmf(rng, l2), 0.37, 0.07, h)
+        end
+        for (np, l1, l2) in ((1, 15, 9), (4, 9, 15), (2, 50, 12))
             add!(
-                "schedules $l1 and $l2", abscond_thinned_flows, adm(40),
-                pmf(rng, l1), adm(40), pmf(rng, l2), 0.07,
-                0.05 .+ 0.3 .* rand(rng, 40)
+                "$np patches, stays $l1 and $l2", bvd_in_care,
+                care_args(np, 40, l1, l2)...
             )
         end
         add!(
-            "n = 220", abscond_thinned_flows, rand(rng, 220) .+ 0.5,
-            pmf(rng, 35), rand(rng, 220) .+ 0.5, pmf(rng, 45), 0.05,
-            0.05 .+ 0.3 .* rand(rng, 220);
+            "4 patches, n = 220", bvd_in_care, care_args(4, 220, 45, 45)...;
             perf = true
-        )
-
-        ## Zero admissions, hazards of exactly 0 and 1, and a survival longer
-        ## than the grid, which stops the cohort walk at day 1.
-        survival(L) = sort(rand(rng, L); rev = true)
-        A = abs.(randn(rng, 40)) .* 10 .+ 1
-        A[[2, 9]] .= 0
-        h = rand(rng, 40) .* 0.3
-        h[[5, 6]] .= (0.0, 1.0)
-        add!("n = 40, L = 15", two_clock_confirmed, A, h, survival(15))
-        add!(
-            "n < L", two_clock_confirmed, A[1:10], h[1:10], survival(15)
-        )
-        add!(
-            "n = 220, L = 45", two_clock_confirmed,
-            abs.(randn(rng, 220)) .* 10 .+ 1, rand(rng, 220) .* 0.3,
-            survival(45); perf = true
         )
 
         ## Unequal PMF lengths, either way round, exercise the zero tail.
@@ -464,17 +409,6 @@
             perf = true
         )
 
-        for (note, kw) in (
-                ("balanced", (;)),
-                ("floored stocks", (; dmult = 1.6, κ = 0.08)),
-                ("confirmed clamp", (; stop = 59, hflat = 0.9)),
-            )
-            add!(note, accumulate_occupancy, occupancy_args(rng, 60; kw...)...)
-        end
-        add!(
-            "n = 220", accumulate_occupancy, occupancy_args(rng, 220)...;
-            perf = true
-        )
         add!("every branch", incare_census, census_args(rng, 60)...)
         add!("one day", incare_census, census_args(rng, 1)...)
         add!("no days", incare_census, census_args(rng, 0)...)
@@ -639,16 +573,6 @@
             add!(
                 "28 × 101", onset_report_anchor_series, big, 120,
                 rand(nrng, 220); perf = true
-            )
-        end
-        ## The occupancy outputs from its three pools, one day and the
-        ## model's size.
-        let qrng = Xoshiro(785)
-            add!("one day", occupancy_outputs, rand(qrng, 3, 1), 0.05)
-            add!("n = 12", occupancy_outputs, rand(qrng, 3, 12), 0.05)
-            add!(
-                "n = 220", occupancy_outputs, rand(qrng, 3, 220), 0.02;
-                perf = true
             )
         end
         add!("2 patches", zone_share_outputs, readout_args(zrng, [3, 2])...)
@@ -829,8 +753,7 @@ end
 ] setup = [ADRuleCases] begin
     using Mooncake: Mooncake, ReverseMode
     using Mooncake.TestUtils: test_rule
-    using BVDOutbreakSize: abscond_thinned_flow, clinical_stay_survival,
-        two_clock_confirmed, stick_breaking_loglik
+    using BVDOutbreakSize: stick_breaking_loglik
 
     rng = Xoshiro(20260923)
     ## Each case draws its tangents from a stream seeded by its name, so
@@ -844,27 +767,6 @@ end
             )
         end
     end
-
-    ## Two compositions the model calls through the rules: the single-flow
-    ## wrapper, which passes the same arrays as both flows so the rule's
-    ## tangents alias, and the treatment model's survival into the
-    ## confirmed stock.
-    adm = [zeros(3); abs.(randn(rng, 37)) .+ 0.5]
-    pmf15 = pmf(rng, 15)
-    h = 0.05 .+ 0.3 .* rand(rng, 40)
-    test_rule(
-        rng, abscond_thinned_flow, adm, pmf15, 0.07, h;
-        is_primitive = false, mode = ReverseMode, rtol = 1.0e-6, atol = 1.0e-8
-    )
-    test_rule(
-        rng,
-        (a, b, d, r, c) -> two_clock_confirmed(
-            a, b, clinical_stay_survival(d, r, c)
-        ),
-        abs.(randn(rng, 40)) .* 10 .+ 1, h, pmf(rng, 18; mass = 0.95),
-        pmf(rng, 12; mass = 0.98), 0.37;
-        is_primitive = false, mode = ReverseMode, rtol = 1.0e-6, atol = 1.0e-8
-    )
 
     ## The stick-breaking composition, derived around the BetaBinomial rule:
     ## groups of one to four rows, a group with no counts, and each share's
@@ -1000,18 +902,19 @@ end
     end
 end
 
-@testitem "Mooncake rules: the derived abscond flows pass zero admissions a derivative" tags = [
+@testitem "Mooncake rules: the care stocks pass zero admissions a derivative" tags = [
     :ad,
 ] setup = [ADRuleCases, RulesOff] begin
-    ## Both flows admit nothing on the leading days and on one interior day.
+    ## Nobody is admitted on the leading days and on one interior day.
     ## The rule and the rules-off derivation agree on those admissions.
     rng = Xoshiro(20260928)
-    adm(n) = (a = abs.(randn(rng, n)) .+ 0.5; a[[1, 2, 3, 17]] .= 0; a)
+    A = abs.(randn(rng, 2, 40)) .+ 0.5
+    A[:, [1, 2, 3, 17]] .= 0
     cases = [
         (;
-            name = "zero admissions", f = abscond_thinned_flows,
+            name = "zero admissions", f = bvd_in_care,
             args = (
-                adm(40), pmf(rng, 15), adm(40), pmf(rng, 9), 0.07,
+                A, pmf(rng, 15), pmf(rng, 9), 0.37, 0.07,
                 0.05 .+ 0.3 .* rand(rng, 40),
             ),
         ),
@@ -1082,7 +985,7 @@ end
     using Mooncake: Mooncake
     using Distributions: logpdf, Gamma, LogNormal, Weibull
     using BVDOutbreakSize: NegBinomialVector, StudentTVector,
-        zone_share_renewal_kernel, _share_out, discretise_censored
+        zone_share_renewal_kernel, discretise_censored
 
     function mgrad(f, args...)
         rule = Mooncake.build_rrule(f, args...)
@@ -1128,18 +1031,6 @@ end
     )
     @test all(iszero, gIb)
     @test all(iszero, gδ)
-
-    ## A day with no patch stock splits its demand equally, so the stocks
-    ## take no derivative there and the demand takes the mean cotangent.
-    stock = rand(rng, 4, 10) .+ 0.1
-    stock[:, 5] .= 0
-    weights = rand(rng, 4, 10)
-    gs, gd = mgrad(
-        (s, d) -> sum(weights .* _share_out(s, d)), stock, 50 .* rand(rng, 10)
-    )
-    @test all(iszero, gs[:, 5])
-    @test all(!iszero, gs[:, 4])
-    @test gd[5] ≈ sum(weights[:, 5]) / 4
 
     ## Delays a warm-up proposal can reach. Those on the uniform fallback
     ## pass no derivative. A shape too large for the incomplete gamma
@@ -1189,7 +1080,7 @@ end
     using Mooncake: Mooncake, MinimalCtx, ReverseMode
     using Distributions: _logpdf
     using BVDOutbreakSize: load_observations, joint_fit_args,
-        default_breakpoint, incare_census, NegBinomialVector,
+        default_breakpoint, NegBinomialVector,
         StudentTVector, BetaBinomialVector
 
     ## The argument types the streams pass on the production data.
@@ -1208,11 +1099,9 @@ end
             typeof(h.increments),
         }
     )
-    ## The treatment model's census takes its stocks and offset as float
-    ## vectors. The count streams score integer increments about float
+    ## The count streams score integer increments about float
     ## means, and the composition's rows are the vectors
     ## `stick_breaking_loglik` builds.
-    @test fires(Tuple{typeof(incare_census), F, F, F, Float64, F})
     @test fires(
         Tuple{
             typeof(_logpdf), NegBinomialVector{Float64, F}, Vector{Int},
@@ -1305,24 +1194,6 @@ end
         ),
         mgrad(split_terms, p, 0.05, 8.3, μs)
     )
-end
-
-@testitem "Mooncake rules: the census rule records the model's census" tags = [
-    :ad,
-] setup = [ADRuleCases] begin
-    using BVDOutbreakSize: _incare_census, _CEN_CONF_X, _CEN_CONF_HI,
-        _CEN_UNCONF, _CEN_SUSP
-
-    ## The recording forward pass gives the census bit for bit, and the test
-    ## inputs take every side of each clamp and floor.
-    args = census_args(Xoshiro(20260923), 60)
-    y = incare_census(args...)
-    ỹ, _, flags = _incare_census(Val(true), args...)
-    @test all(k -> getfield(y, k) == getfield(ỹ, k), keys(y))
-    for bit in (_CEN_CONF_X, _CEN_CONF_HI, _CEN_UNCONF, _CEN_SUSP)
-        @test any(f -> f & bit != 0, flags)
-        @test any(f -> f & bit == 0, flags)
-    end
 end
 
 @testitem "AD: r_to_R0 passes Mooncake's test_rule" tags = [:ad] begin
