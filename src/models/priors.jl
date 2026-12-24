@@ -2100,7 +2100,8 @@ daily matrix covers the horizon. The cut-off quantities stay at day `n`.
                 ρ_flow = -one(Tp)
             end
             flow_sd = σ_flow
-            ζ = vcat(z_od, z_flow)
+            ## A copy, as Enzyme cannot differentiate `vcat` of a view.
+            ζ = vcat(z_od, collect(z_flow))
             importation_flow_sd := σ_flow
             importation_reciprocity := ρ_flow
         else
