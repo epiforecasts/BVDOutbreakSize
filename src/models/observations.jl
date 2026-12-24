@@ -2196,10 +2196,10 @@ function treatment_flow_defaults()
         cfr_modifier_prior = Normal(0.0, 0.5),
         ## Small abscond / loss-to-follow-up fraction of occupancy per day.
         abscond_prior = truncated(Normal(0.01, 0.01); lower = 0),
-        ## In-care confirmation-rate modifier prior (log scale): γ_conf
-        ## scales the borrowed community hazard to the effective in-care
-        ## rate ρ = exp(γ_conf). Centred on zero (ρ = 1) so the census sets
-        ## the split.
+        ## In-care confirmation modifier prior (log scale). ρ = exp(γ_conf)
+        ## multiplies the cumulative hazard of the borrowed community rate.
+        ## Centred on zero (ρ = 1, the community rate) so the census sets
+        ## the split, with 95% of the prior between 0.4 and 2.7.
         incare_confirm_log_prior = Normal(0.0, 0.5),
         ## Short suspected→admission delay (report → reaching a bed:
         ## triage, transport, bed-wait), distinct from the report→lab
