@@ -1123,8 +1123,8 @@ survival fraction. Pass `offset_prior` to override. Returns
         offset_prior = Normal(0.0, 0.5)
     )
     recovery_offset ~ offset_prior
-    base = clamp(1 - CFR, eps(typeof(CFR)), one(CFR) - eps(typeof(CFR)))
-    p_recover := logistic(logit(base) + recovery_offset)
+    ## The log-odds of surviving are minus those of dying.
+    p_recover := logistic(recovery_offset - logit(CFR))
     return (; p_recover, recovery_offset)
 end
 

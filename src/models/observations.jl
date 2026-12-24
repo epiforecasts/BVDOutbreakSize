@@ -960,38 +960,28 @@ function confirmed_positivity_windows(
     )
 end
 
-## Per-window tested-positive probability `p_pos` under the `:composition`
-## link. A top-level function with an explicit indexed loop, so its working
-## variables are parameters rather than closure captures: a conditionally
-## scoped capture inside the `@model` is boxed in a `Base.RefValue`, which
-## Enzyme's reverse mode cannot differentiate through, and a `map(...) do i`
-## leaves an anonymous-closure shadow Enzyme cannot construct.
+## Tested-positive probability of each window. The tested share of BVD is the
+## pool's cases against its background, the cases weighted by the severity
+## enrichment `exp(δ)`, which is a shift `δ` in the log-odds of the share.
+## Written as a ratio of two non-negative volumes it lies in [0, 1] with no
+## limit applied, and the positivity then lies between the assay's
+## false-positive rate and its sensitivity. `1e-8` specimens of background
+## give an empty window a share of zero. A top-level function with an indexed
+## loop, as a closure in the `@model` body is boxed and Enzyme cannot
+## differentiate through it.
 function composition_positivity(
-        window_days, bvd_window, pool_window,
-        c_window, δ0, dscale, s_test, spec, lo, hi
+        bvd_window, pool_window, c_window, δ0, dscale, s_test, spec
     )
     Tt = eltype(bvd_window)
     s_t = convert(Tt, s_test)
-    sp_t = convert(Tt, spec)
-    nw = length(window_days)
-    p_pos = Vector{Tt}(undef, nw)
-    @inbounds for i in 1:nw
-        ## Pool composition φ = (p_drc·BVD) / pool over the window, with
-        ## pool = p_drc·BVD + λ_bg, guarded against a zero/negative
-        ## denominator.
-        ratio = bvd_window[i] / (pool_window[i] + lo)
-        φ = clamp(isfinite(ratio) ? ratio : convert(Tt, 0.5), lo, hi)
-        δ_i = convert(Tt, δ0) * exp(-c_window[i] / dscale)
-        ## Severity-enriched tested BVD share, then the assay
-        ## sensitivity/specificity transform to the tested-positive
-        ## probability so the false-positive term identifies `λ_bg`.
-        q = logistic(logit(φ) + δ_i)
-        qf = isfinite(q) ? q : φ
-        qe = clamp(qf, lo, hi)
-        p = s_t * qe + (one(Tt) - sp_t) * (one(Tt) - qe)
-        ## Fall back to the composition on a non-finite value, so the
-        ## confirmed BetaBinomial always sees a valid probability.
-        p_pos[i] = clamp(isfinite(p) ? p : φ, lo, hi)
+    fp = one(Tt) - convert(Tt, spec)
+    p_pos = similar(bvd_window)
+    @inbounds for i in eachindex(p_pos)
+        δ = convert(Tt, δ0) * exp(-c_window[i] / dscale)
+        background = pool_window[i] - bvd_window[i] + convert(Tt, 1.0e-8)
+        cases = exp(δ) * bvd_window[i]
+        q = cases / (cases + background)
+        p_pos[i] = s_t * q + fp * (one(Tt) - q)
     end
     return p_pos
 end
@@ -1215,14 +1205,11 @@ quantities.
     ## Testing clock: cumulative modelled analysed volume at each window.
     vol_window = bin_increments(analysed_daily, window_days)
     c_window = cumsum(vol_window)
-    lo = convert(Tt, 1.0e-8)
-    hi = one(Tt) - lo
     ## Floor the decay scale so a near-zero `decay_scale` draw cannot make
     ## the clock ratio `0/0` and break the downstream Binomial.
     dscale = max(convert(Tt, decay_scale), one(Tt))
     p_pos = composition_positivity(
-        window_days, bvd_window, pool_window,
-        c_window, δ0, dscale, s_test, spec, lo, hi
+        bvd_window, pool_window, c_window, δ0, dscale, s_test, spec
     )
 
     ## Early windows: confirmed increment ~ NegBinomial(positivity ×
@@ -1683,13 +1670,9 @@ positivity and the expected confirmed-death count.
 
     ## Death-pool BVD composition per day, q = bvd / (bvd + bg), and the assay
     ## tested-positive probability p = s_test·q + (1 − spec)(1 − q).
+    ## `lo` makes the share one on a day with no suspected deaths.
     lo = eps(typeof(s_test))
-    hi = one(s_test) - lo
-    q_death_daily = map(eachindex(susp_death)) do t
-        den = susp_death[t]
-        ratio = den > lo ? bvd_death[t] / den : one(s_test)
-        clamp(isfinite(ratio) ? ratio : one(s_test), lo, hi)
-    end
+    q_death_daily = (bvd_death .+ lo) ./ (susp_death .+ lo)
     p_pos_daily = s_test .* q_death_daily .+
         (one(s_test) - spec) .*
         (one(s_test) .- q_death_daily)
@@ -3733,27 +3716,18 @@ the delay-weighted anchor at onset date `grid_start + k - 1`
 asymptote needing `D` days of walk to become observable, so it is returned
 over the walk's full span with no restriction.
 
-The anchor is clamped into `(0, 1)` before the logit, the same guard
-`composition_positivity` applies to its own probability. Exactly `0` or `1`
-is not reachable through the confirmed pipeline, whose positivity is
-already clamped, but it is reachable if every hazard underflows so that
-[`onset_report_anchor`](@ref)'s weights sum to zero. `logit(0)` is `-Inf`,
-and while the forward value stays finite the gradient is `NaN`, which would
-poison the whole log-density rather than this stream's part of it. Pure,
-top-level, elementwise broadcast.
+Written on the odds scale, `α = a e / (a e + 1 − a)` with `a` the anchor and
+`e = exp(β + ω)`, so the value and its gradient are finite at an anchor of
+exactly `0` or `1`, where the logit is not. An anchor of zero is reachable
+if every hazard underflows, so that [`onset_report_anchor`](@ref)'s weights
+sum to zero. Pure, top-level, elementwise broadcast.
 """
 function onset_report_ascertainment(
         anchor_series::AbstractVector,
         β::Real, ω::AbstractVector
     )
-    T = promote_type(eltype(anchor_series), typeof(β), eltype(ω))
-    lo = convert(T, 1.0e-8)
-    hi = one(T) - lo
-    safe = clamp.(
-        ifelse.(isfinite.(anchor_series), anchor_series, lo),
-        lo, hi
-    )
-    return logistic.(logit.(safe) .+ β .+ ω)
+    odds = anchor_series .* exp.(β .+ ω)
+    return odds ./ (odds .+ 1 .- anchor_series)
 end
 
 """
