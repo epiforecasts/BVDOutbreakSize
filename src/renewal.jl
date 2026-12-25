@@ -48,7 +48,8 @@ sampler rejects the proposal. Returns a vector whose element type follows the
 delay parameters.
 """
 function discretise_censored(dist, nmax::Integer)
-    ## `ConvolvedDistributions` throws on a `NaN` LogNormal parameter.
+    ## `ConvolvedDistributions` throws on a `NaN` LogNormal parameter. Remove
+    ## this once its `_lognormal_expectation` uses `check_args = false`.
     dist isa LogNormal && isnan(dist.σ) && return fill(dist.σ, nmax + 1)
     raw = delay_masses(dist, nmax)
     raw = vcat(raw, zero(eltype(raw)))

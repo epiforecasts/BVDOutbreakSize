@@ -547,7 +547,7 @@ function _negbinomial_vector_grad(
         k::T, modelled::AbstractVector,
         obs::AbstractVector
     ) where {T}
-    r, k_on = _positive_or(k, eps(T))
+    r, k_on = _density_scale(k)
     s = zero(T)
     dk = zero(T)
     dμ = zeros(T, length(modelled))

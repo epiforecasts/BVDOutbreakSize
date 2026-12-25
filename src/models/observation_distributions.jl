@@ -10,11 +10,18 @@
 # `<prefix>.obs`).
 
 ## `x` where it is finite and positive, otherwise `fallback`, and whether
-## `x` was kept. The domain guard of `safe_nbinomial`'s dispersion and
-## `safe_studentt`'s scale and degrees of freedom.
+## `x` was kept.
 @inline function _positive_or(x, fallback)
     on = isfinite(x) && x > zero(x)
     return (on ? x : fallback), on
+end
+
+## A dispersion or scale `x` for a log density, and whether `x` was kept. A
+## zero is floored, and a value that is negative or not finite is `NaN`, so
+## the sampler rejects the proposal.
+@inline function _density_scale(x)
+    e = eps(typeof(float(x)))
+    return _positive_or(x, iszero(x) ? e : oftype(e, NaN))
 end
 
 ## Count draws in floating point, floored to an `Int` that saturates at
@@ -101,8 +108,9 @@ end
 """
 NaN / Inf-safe `NegativeBinomial` constructor parameterised by mean `μ`
 and dispersion `k`, with clamping on the success probability so extreme
-NUTS proposals during warmup do not trip the distribution domain check.
-Shared by the count-stream observation submodels.
+values do not trip the distribution domain check. It makes the draws of the
+count streams and the tail of a censored count. [`SafeNegBinomial`](@ref) is
+the density, which is `NaN` at a `k` or `μ` that is negative or not finite.
 """
 function safe_nbinomial(k, μ)
     g = _nbinomial_params(k, μ)
@@ -115,7 +123,8 @@ end
 [`safe_nbinomial`](@ref)`(k, μ)` whose draws saturate at `typemax(Int)`
 rather than throwing `InexactError` past it, as [`SafePoisson`](@ref) does.
 `logpdf` takes the mean through [`safe_rate`](@ref) and is written in `k` and
-`μ`, so it holds at a floored mean, where `1 - p` is lost to rounding.
+`μ`, so it holds at a floored mean, where `1 - p` is lost to rounding. A `k`
+that is negative or not finite gives a `NaN` density.
 """
 struct SafeNegBinomial{T <: Real, M <: Real} <:
     Distributions.DiscreteUnivariateDistribution
@@ -130,7 +139,7 @@ Base.minimum(::SafeNegBinomial) = 0
 Base.maximum(::SafeNegBinomial) = Inf
 Distributions.insupport(::SafeNegBinomial, x::Real) = isinteger(x) && x >= 0
 function Distributions.logpdf(d::SafeNegBinomial, x::Real)
-    r, _ = _positive_or(d.k, eps(typeof(d.k)))
+    r, _ = _density_scale(d.k)
     return _nbinomial_logpdf(r, safe_rate(d.μ), x)
 end
 function Base.rand(rng::AbstractRNG, d::SafeNegBinomial)
@@ -140,7 +149,7 @@ end
 ## The guarded parameters `safe_nbinomial(k, μ)` builds from: the dispersion
 ## `r` and the clamped success probability `p`. `r` is guarded as well as
 ## `p`, because `NegativeBinomial(0, p)` throws `DomainError: r > 0`, which
-## aborts a gradient rather than rejecting the step.
+## aborts a simulation.
 @inline function _nbinomial_params(k, μ)
     r, _ = _positive_or(k, eps(typeof(k)))
     m = max(μ, eps(typeof(μ)))
@@ -264,8 +273,9 @@ function Distributions._logpdf(
     below = x .< upper
     s = logpdf(NegBinomialVector(d.k, d.μ[below]), x[below])
     @inbounds for i in findall(!, below)
-        ## `safe_nbinomial` would replace the mean, so it is passed on here.
-        isnan(safe_rate(d.μ[i])) && return oftype(s, NaN)
+        ## `safe_nbinomial` would replace either, so `NaN` is returned here.
+        isnan(first(_density_scale(d.k)) + safe_rate(d.μ[i])) &&
+            return oftype(s, NaN)
         s += x[i] > upper[i] ? oftype(s, -Inf) :
             nbinomial_logtail(safe_nbinomial(d.k, safe_rate(d.μ[i])), x[i])
     end
@@ -385,18 +395,13 @@ at some onset date than an earlier one, from digitisation noise rather than
 a real reporting reversal) and so cannot take a count distribution.
 """
 function safe_studentt(μ::Real, σ::Real, ν::Real)
-    σc, _ = _studentt_scale(σ)
+    σc, _ = _density_scale(σ)
     νc, _ = _studentt_dof(ν)
     return μ + σc * TDist(νc)
 end
 
-## `safe_studentt`'s guards on the scale and the degrees of freedom, each
-## returning the guarded value and whether the argument was kept. A zero
-## scale is floored, and one that is negative or not finite is `NaN`.
-@inline function _studentt_scale(σ)
-    e = eps(typeof(float(σ)))
-    return _positive_or(σ, iszero(σ) ? e : oftype(e, NaN))
-end
+## `safe_studentt`'s guard on the degrees of freedom, and whether `ν` was
+## kept.
 _studentt_dof(ν) = _positive_or(ν, oftype(float(ν), 4))
 
 ## One cell's term of a `StudentTVector`'s `logpdf`, given the normalising
@@ -404,7 +409,7 @@ _studentt_dof(ν) = _positive_or(ν, oftype(float(ν), 4))
 ## gradient reads: the standardised residual `z`, `log1p(z² / ν)` and the
 ## guarded scale with whether it was kept.
 @inline function _studentt_cell(c, νp12, νc, μ, σ, x)
-    σc, σ_on = _studentt_scale(σ)
+    σc, σ_on = _density_scale(σ)
     z = (x - μ) / σc
     l1 = log1p(z^2 / νc)
     return (; ℓ = (c - νp12 * l1) - log(σc), z, l1, σc, σ_on)

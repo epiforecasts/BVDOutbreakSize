@@ -992,6 +992,9 @@ end
         @test isnan(nb([μ; -1.0; 0.0]))
     end
 
+    ## A zero dispersion is floored and passes no derivative.
+    @test iszero(only(mgrad(a -> logpdf(NegBinomialVector(a, μ), x), 0.0)))
+
     m = 20 .* randn(rng, 60)
     σ = exp.(1 .+ 0.5 .* randn(rng, 60))
     y = round.(Int, m .+ 3 .* σ .* randn(rng, 60))
