@@ -689,6 +689,29 @@ function _per_patch(chn, sym::Symbol, np::Integer)
     return [[v[p] for v in vs] for p in 1:np]
 end
 
+"""
+Joint draws of the log reproduction number at the cut-off, for the nation and
+each of the first `n_patches` patches, in long format: one row per draw and
+patch, with columns `draw`, `patch`, `as_of` and `log_rt`.
+National rows have `patch` "national" and patch rows take their name from
+`patch_names`. Rows sharing `draw` come from the same posterior draw, so the
+covariance between the nation and the provinces can be taken from them.
+"""
+function joint_log_rt_draws(
+        chn, n_patches::Integer = length(PROVINCE_NAMES);
+        as_of, patch_names::AbstractVector = PROVINCE_NAMES
+    )
+    np = min(n_patches, length(patch_names))
+    rts = [[vec(Array(chn[:R_T]))]; _per_patch(chn, :R_T_patch, np)]
+    names = ["national"; patch_names[1:np]]
+    return DataFrame(
+        [
+            (; draw, patch, as_of, log_rt = log(rt[draw]))
+                for (patch, rt) in zip(names, rts) for draw in eachindex(rt)
+        ]
+    )
+end
+
 ## Median and 90% credible interval as one cell, `median (lower–upper)`. The
 ## cross-province overview puts several quantities side by side, so it trades
 ## the six-column interval layout for one column per quantity. Non-finite
