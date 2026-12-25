@@ -20,7 +20,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   The daily chance can no longer pass one, as it did in 7 of the 2,000 published draws.
   Every draw changes slightly.
 - An expected count that is negative or not finite now gives a `NaN` density, so the sampler rejects the proposal.
-  Before, it was replaced by a tiny count, which could hide a fault.
+  So does a share, a scale or a delay that is not finite, or a delay with no mass inside its window.
+  Before, each was replaced by a stand-in value, which could hide a fault.
   Values near the fit are unchanged.
 
 ### Infrastructure
