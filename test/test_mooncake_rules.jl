@@ -708,8 +708,7 @@
         )
 
         ## The model's delays at their own truncations, a short truncation,
-        ## a large Gamma shape, a Weibull far into its tail, and a LogNormal
-        ## with no mass before `nmax`, which takes the uniform fallback.
+        ## a large Gamma shape and a Weibull far into its tail.
         delays = [
             ("generation interval", Gamma(2.71, 5.65)),
             ("onset to report", Gamma(1.178, 3.694)),
@@ -727,9 +726,6 @@
         add!("nmax = 5", discretise_censored, Gamma(2.71, 5.65), 5)
         add!("Gamma shape 50", discretise_censored, Gamma(50.0, 0.5), 40)
         add!("Weibull tail", discretise_censored, Weibull(2.0, 3.0), 40)
-        add!(
-            "uniform fallback", discretise_censored, LogNormal(50.0, 0.5), 20
-        )
         return cases
     end
 end
@@ -999,12 +995,13 @@ end
     m = 20 .* randn(rng, 60)
     σ = exp.(1 .+ 0.5 .* randn(rng, 60))
     y = round.(Int, m .+ 3 .* σ .* randn(rng, 60))
-    ## A scale at or below its floor, or infinite, passes no derivative to
-    ## the scale but still passes one to the mean.
-    m0, σ0, y0 = [m; 3.0; -2.0; 0.5], [σ; 0.0; -1.0; Inf], [y; 5; 1; 2]
-    gm, gσ = mgrad((a, b) -> logpdf(StudentTVector(a, b, 4.0), y0), m0, σ0)
-    @test all(iszero, gσ[61:63])
-    @test all(!iszero, gm[61:63])
+    ## A zero scale is floored, and passes no derivative to the scale but
+    ## still passes one to the mean.
+    gm, gσ = mgrad(
+        (a, b) -> logpdf(StudentTVector(a, b, 4.0), [y; 5]), [m; 3.0], [σ; 0.0]
+    )
+    @test iszero(gσ[61])
+    @test !iszero(gm[61])
     ## A defaulted `ν` passes no derivative.
     @test iszero(only(mgrad(d -> logpdf(StudentTVector(m, σ, d), y), -1.0)))
 
@@ -1029,8 +1026,8 @@ end
     @test all(iszero, gIb)
     @test all(iszero, gδ)
 
-    ## Delays a warm-up proposal can reach. Those on the uniform fallback
-    ## pass no derivative. A shape too large for the incomplete gamma
+    ## Delays a warm-up proposal can reach. Those with no usable mass give
+    ## `NaN` weights and pass no derivative. A shape too large for the incomplete gamma
     ## derivative to converge passes `NaN` to the shape rather than
     ## throwing.
     pmf_grad(d) = Mooncake.value_and_pullback!!(
@@ -1039,10 +1036,10 @@ end
     )
     for d in (
             Gamma(Inf, 1.0), Gamma(2.0, Inf), LogNormal(0.0, Inf),
-            Weibull(1.0, Inf),
+            Weibull(1.0, Inf), LogNormal(50.0, 0.5),
         )
         v, (_, d̄, _) = pmf_grad(d)
-        @test all(==(1 / 21), v)
+        @test all(isnan, v)
         @test all(iszero, values(d̄.fields))
     end
     v, (_, d̄, _) = pmf_grad(Gamma(1.0e12, 1.0e-11))

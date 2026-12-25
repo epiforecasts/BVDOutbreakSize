@@ -899,8 +899,7 @@ end
     using Distributions: mean, std, logpdf
 
     for (σ, ν) in (
-            (0.0, 4.0), (-1.0, 4.0), (NaN, 4.0), (Inf, 4.0),
-            (1.0, 0.0), (1.0, -2.0), (1.0, NaN),
+            (0.0, 4.0), (1.0, 0.0), (1.0, -2.0), (1.0, NaN),
         )
         d = safe_studentt(3.0, σ, ν)
         ## Mean and variance both exist: a degenerate degrees-of-freedom
@@ -908,6 +907,10 @@ end
         @test isfinite(mean(d))
         @test isfinite(std(d))
         @test isfinite(logpdf(d, 5.0))
+    end
+    ## A scale that is negative or not finite gives a `NaN` density.
+    for σ in (-1.0, NaN, Inf)
+        @test isnan(logpdf(safe_studentt(3.0, σ, 4.0), 5.0))
     end
     ## A well-posed call passes through as the requested location and scale.
     d = safe_studentt(3.0, 2.0, 4.0)
@@ -1364,9 +1367,9 @@ end
     using Turing.DynamicPPL: @varname
 
     loglik(m) = DynamicPPL.loglikelihood(m, DynamicPPL.VarInfo(Xoshiro(1), m))
-    ## A floored scale (zero, non-finite) and negative increments included.
+    ## A floored scale and negative increments included.
     μ = [12.0, -3.5, 40.5, 7.2, 0.0, 9.0]
-    σ = [3.0, 2.5, 0.0, 6.1, NaN, 1.0]
+    σ = [3.0, 2.5, 0.0, 6.1, 0.0, 1.0]
     x = [10, -6, 44, 3, 0, 20]
     per_term(ν) = sum(logpdf(safe_studentt(μ[i], σ[i], ν), x[i]) for i in 1:6)
     ## A defaulted `ν` falls back to 4 in both.
@@ -1376,6 +1379,7 @@ end
     end
     @test logpdf(StudentTVector(μ, σ, -1.0), x) ==
         logpdf(StudentTVector(μ, σ, 4.0), x)
+    @test isnan(logpdf(StudentTVector(μ, [NaN; σ[2:6]], 4.0), x))
     @test loglik(onset_increments_model(Float64[], Float64[], Int[], 4.0)) == 0
 
     ## A `missing` vector samples as one variable under the whole-vector

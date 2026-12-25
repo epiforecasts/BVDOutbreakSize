@@ -276,7 +276,7 @@ end
 ## The PMF is `raw / s` with `raw[i] = H(i) − 2H(i − 1) + H(i − 2)` floored
 ## at zero, so with `c = ȳ · pmf` a positive mass passes
 ## `r̄ᵢ = (ȳᵢ − c) / s` and two reversed differences take it back to `H̄`.
-## The uniform fallback passes no derivative.
+## A total of zero or `NaN` passes no derivative.
 function Mooncake.rrule!!(
         ::CoDual{typeof(discretise_censored)},
         d::CoDual{<:_AnalyticalFloatDelay}, n::CoDual{<:Integer}
@@ -295,11 +295,11 @@ function Mooncake.rrule!!(
     end
     raw = _lag_masses(pc, nmax)
     s = sum(raw)
-    pmf = _normalise_masses(raw, s, dist, nmax)
+    pmf = raw ./ s
     ȳ = zero(pmf)
     function discretise_censored_pullback!!(::NoRData)
         g1 = g2 = zero(T)
-        if !_degenerate_total(s)
+        if s > 0
             cȳ = dot(ȳ, pmf)
             r̄_next = p̄_next = zero(T)
             for i in nmax:-1:1
@@ -698,7 +698,7 @@ function _betabinomial_vector_grad(
         n = trials[i]
         x = obs[i]
         (; α, β, pc, p_on, α_on, β_on) = _betabinomial_shapes(p[i], c)
-        ℓ = logpdf(BetaBinomial(n, α, β), x)
+        ℓ = logpdf(BetaBinomial(n, α, β; check_args = false), x)
         s += ℓ
         isfinite(ℓ) || continue
         ψ_ab = digamma(α + β) - digamma(n + α + β)

@@ -55,8 +55,9 @@ end
 
 ## A beta-binomial count by the mixture `rand(::BetaBinomial)` uses, so a
 ## trial count within range draws the same count from the same generator
-## state.
+## state. A count has no `NaN`, so an overflowing simulation splits evenly.
 function _betabinomial_count(rng::AbstractRNG, d::BetaBinomial)
+    isfinite(d.α + d.β) || return _binomial_count(rng, d.n, 0.5)
     return _binomial_count(rng, d.n, rand(rng, Beta(d.α, d.β)))
 end
 
@@ -291,14 +292,14 @@ has mean `n·p` and variance `n·p·(1 − p)·(1 + (n − 1)·ρ)`, so `ρ → 
 recovers the plain `Binomial(n, p)` and larger `ρ` inflates the variance
 above it. This carries the day-to-day laboratory batching and within-window
 positivity heterogeneity a pooled per-window `p` does not. `ρ` is floored
-away from `0` and `p` clamped into `(0, 1)` so the distribution stays
-defined under extreme NUTS proposals. Shared by the confirmed-positives
-windows.
+away from `0` and `p` clamped into `(0, 1)`, which takes up rounding at
+either end. A `p` or `ρ` that is not finite gives a `NaN` density. Shared by
+the confirmed-positives windows.
 """
 function safe_betabinomial(n::Integer, p, ρ)
     T = float(promote_type(typeof(p), typeof(ρ)))
     g = _betabinomial_shapes(p, _betabinomial_concentration(T, ρ).s)
-    return BetaBinomial(n, g.α, g.β)
+    return BetaBinomial(n, g.α, g.β; check_args = false)
 end
 
 ## The concentration `s = (1 − ρc) / ρc` of `safe_betabinomial`, with the
@@ -309,7 +310,7 @@ end
     ρ_lo = T(1.0e-6)
     ρ_hi = one(T) - ρ_lo
     ρ_on = isfinite(ρ) && !(ρ < ρ_lo) && !(ρ > ρ_hi)
-    ρc = isfinite(ρ) ? clamp(T(ρ), ρ_lo, ρ_hi) : ρ_lo
+    ρc = isfinite(ρ) ? clamp(T(ρ), ρ_lo, ρ_hi) : T(NaN)
     return (; s = (one(T) - ρc) / ρc, ρc, ρ_on)
 end
 
@@ -320,7 +321,7 @@ end
 @inline function _betabinomial_shapes(p, s::T) where {T}
     lo = eps(T)
     p_on = isfinite(p) && !(p < lo) && !(p > one(T) - lo)
-    pc = isfinite(p) ? clamp(T(p), lo, one(T) - lo) : one(T) / 2
+    pc = isfinite(p) ? clamp(T(p), lo, one(T) - lo) : T(NaN)
     sα = s * pc
     sβ = s * (one(T) - pc)
     return (;
@@ -370,10 +371,9 @@ end
 """
     safe_studentt(μ, σ, ν)
 
-NaN / Inf-safe location-scale Student-t distribution `μ + σ · Tν`, built
-from `Distributions.TDist(ν)` via the affine-combination operators. `σ` is
-floored away from zero and non-finite values, mirroring
-[`safe_nbinomial`](@ref)'s domain guard. A non-positive or non-finite `ν`
+Location-scale Student-t distribution `μ + σ · Tν` that does not throw. A zero
+`σ` is floored, and one that is negative or not finite gives a `NaN` density,
+so the sampler rejects the proposal. A non-positive or non-finite `ν`
 falls back to `4`, the caller's own default, rather than to the smallest
 value `TDist` accepts: `TDist(1)` is Cauchy, so a floor at the domain edge
 would turn a bad degrees-of-freedom argument into a likelihood with no mean
@@ -391,8 +391,12 @@ function safe_studentt(μ::Real, σ::Real, ν::Real)
 end
 
 ## `safe_studentt`'s guards on the scale and the degrees of freedom, each
-## returning the guarded value and whether the argument was kept.
-_studentt_scale(σ) = _positive_or(σ, eps(typeof(float(σ))))
+## returning the guarded value and whether the argument was kept. A zero
+## scale is floored, and one that is negative or not finite is `NaN`.
+@inline function _studentt_scale(σ)
+    e = eps(typeof(float(σ)))
+    return _positive_or(σ, iszero(σ) ? e : oftype(e, NaN))
+end
 _studentt_dof(ν) = _positive_or(ν, oftype(float(ν), 4))
 
 ## One cell's term of a `StudentTVector`'s `logpdf`, given the normalising

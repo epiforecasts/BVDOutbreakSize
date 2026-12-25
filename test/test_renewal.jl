@@ -58,13 +58,13 @@ end
     end
 end
 
-@testitem "discretise_censored: a zero total falls back to a uniform PMF" begin
+@testitem "discretise_censored: a zero total gives NaN weights" begin
     using Distributions: LogNormal, Gamma
     using BVDOutbreakSize: discretise_censored
 
     ## All the mass sits far beyond `nmax`, so every boundary CDF is zero.
     for dist in (LogNormal(50.0, 0.1), Gamma(1.0e4, 1.0))
-        @test discretise_censored(dist, 10) == fill(1 / 11, 11)
+        @test all(isnan, discretise_censored(dist, 10))
     end
 end
 

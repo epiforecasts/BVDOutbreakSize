@@ -23,8 +23,9 @@ end
 LogNormal with the given `mean` and standard deviation `sd`, by moment
 matching `var = mean^2 (exp(σ^2) − 1)`. The inputs are passed through
 [`safe_rate`](@ref), and the arguments go unchecked so that a `NaN` one
-reaches the log density instead of throwing. Used by every delay submodel so a delay is parameterised by its
-mean and SD rather than the log-scale parameters.
+reaches the log density instead of throwing. Used by every delay submodel so
+a delay is parameterised by its mean and SD rather than the log-scale
+parameters.
 """
 function lognormal_meansd(mean, sd)
     m = safe_rate(mean)
@@ -41,16 +42,17 @@ event over a one-day window, then unit-interval censoring of the secondary
 event, truncated at `nmax`), as `CensoredDistributions.double_interval_censored`
 defines it. The truncation holds the CDF at one from `nmax` on, so the lag
 `nmax` entry is zero. For a Gamma, LogNormal or Weibull delay its Mooncake
-rule gives the delay-parameter adjoint in closed form. Extreme warmup
-proposals that drive the total to a non-finite or zero value fall back to a
-uniform PMF, so the downstream convolution stays finite (the proposal is
-still rejected through its low log-likelihood). Returns a vector whose
-element type follows the delay parameters.
+rule gives the delay-parameter adjoint in closed form. A delay with no mass
+before `nmax`, or parameters that are not finite, gives `NaN` weights, so the
+sampler rejects the proposal. Returns a vector whose element type follows the
+delay parameters.
 """
 function discretise_censored(dist, nmax::Integer)
+    ## `ConvolvedDistributions` throws on a `NaN` LogNormal parameter.
+    dist isa LogNormal && isnan(dist.σ) && return fill(dist.σ, nmax + 1)
     raw = delay_masses(dist, nmax)
     raw = vcat(raw, zero(eltype(raw)))
-    return _normalise_masses(raw, sum(raw), dist, nmax)
+    return raw ./ sum(raw)
 end
 
 ## Unnormalised lag masses from the boundary CDFs, floored at zero. The
@@ -65,19 +67,6 @@ function _lag_masses(pc, nmax::Integer)
     end
     raw[nmax + 1] = z0
     return raw
-end
-
-## Whether a mass total `s` takes the uniform fallback.
-_degenerate_total(s) = !isfinite(s) || s <= zero(s)
-
-## The masses `raw` over their total `s`, or a uniform PMF when `s` is
-## degenerate.
-function _normalise_masses(raw, s, dist, nmax::Integer)
-    if _degenerate_total(s)
-        z = zero(pdf(dist, oneunit(float(nmax))))
-        return fill(one(z) / (nmax + 1), nmax + 1)
-    end
-    return raw ./ s
 end
 
 """

@@ -165,35 +165,43 @@ end
     end
     @test isfinite(logpdf(SafePoisson(safe_rate(0.0)), 3))
     @test isfinite(logpdf(SafeNegBinomial(5.0, 0.0), 3))
-    ## A delay built on one does not throw.
-    @test lognormal_meansd(NaN, 1.0).μ |> isnan
+    ## A delay built on one has `NaN` weights rather than throwing.
+    @test all(isnan, discretise_censored(lognormal_meansd(NaN, 1.0), 10))
 end
 
 @testitem "the sampler rejects a proposal with a NaN density" begin
     using BVDOutbreakSize: NegBinomialVector, SafePoisson, safe_rate,
-        default_adtype
-    using Distributions: Normal
+        BetaBinomialVector, StudentTVector, discretise_censored,
+        lognormal_meansd, default_adtype
+    using Distributions: Normal, logpdf
     using Random: Xoshiro
-    using Turing: @model, NUTS, sample
+    using Turing: @model, @addlogprob!, NUTS, sample
     import FlexiChains
 
-    ## The mean is infinite over the upper third of the prior, so the sampler
-    ## meets it often. No draw may come from there.
-    @model function overflowing(x, y)
+    ## `z` is infinite over the upper third of the prior, so the sampler meets
+    ## it often. No draw may come from there.
+    @model function overflowing(loglik)
         θ ~ Normal(0, 1)
-        μ = θ > 0.5 ? oftype(θ, Inf) : zero(θ)
-        x ~ NegBinomialVector(5.0, [3 + μ, 4 + μ])
-        y ~ SafePoisson(safe_rate(2 + μ))
+        @addlogprob! loglik(θ > 0.5 ? oftype(θ, Inf) : zero(θ))
     end
-    chain = sample(
-        Xoshiro(1), overflowing([4, 3], 2),
-        NUTS(200, 0.8; adtype = default_adtype()), 300; progress = false
-    )
-    θ = vec(collect(chain[:θ]))
-    ## The sampler records each proposal it met there as a numerical error.
-    @test any(chain[FlexiChains.Extra(:numerical_error)])
-    @test length(θ) == 300
-    @test all(<=(0.5), θ)
-    ## The rest of the prior is still explored.
-    @test minimum(θ) < -1
+    counts(z) = logpdf(NegBinomialVector(5.0, [3 + z, 4 + z]), [4, 3]) +
+        logpdf(SafePoisson(safe_rate(2 + z)), 2)
+    shares(z) =
+        logpdf(BetaBinomialVector([9, 9], [0.3 + z, 0.4], 0.05), [3, 4])
+    scales(z) = logpdf(StudentTVector([1.0, 2.0], [1 + z, 1 + z], 4.0), [2, 2])
+    delays(z) = log(discretise_censored(lognormal_meansd(5 + z, 2.0), 10)[4])
+    @testset "$loglik" for loglik in (counts, shares, scales, delays)
+        chain = sample(
+            Xoshiro(1), overflowing(loglik),
+            NUTS(200, 0.8; adtype = default_adtype()), 300; progress = false
+        )
+        θ = vec(collect(chain[:θ]))
+        ## The sampler records each proposal it met there as a numerical
+        ## error.
+        @test any(chain[FlexiChains.Extra(:numerical_error)])
+        @test length(θ) == 300
+        @test all(<=(0.5), θ)
+        ## The rest of the prior is still explored.
+        @test minimum(θ) < -1
+    end
 end
