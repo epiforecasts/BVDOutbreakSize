@@ -18,6 +18,9 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 - Patients in care are counted by following each day's admissions, rather than by a running balance and a separate confirmed count.
   Patients who left without discharge stayed in the confirmed count, which made it far too high for the same parameters (#1316).
   Confirmed patients can no longer outnumber all cases in care, and the limit that held them there is removed.
+- An expected count that is negative or not finite now gives a `NaN` density, so the sampler rejects the proposal.
+  Before, it was replaced by a tiny count, which could hide a fault.
+  Values near the fit are unchanged.
 - Test positivity, the reporting level of the onset curve and the recovery probability are written so that they stay between zero and one, and their limits are removed.
   Values are unchanged to rounding.
 

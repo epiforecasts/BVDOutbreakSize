@@ -23,7 +23,7 @@
     @test censoring_cap([9], [260], low_cap) == [260.0]
 
     ## No recorded capacity gives a large finite no-op bound (not Inf, which
-    ## safe_rate would map to eps), so the censoring is inactive.
+    ## safe_rate would turn into NaN), so the censoring is inactive.
     nocap = censoring_cap([9], [260], (; days = Int[], counts = Int[]))
     @test only(nocap) > 1.0e5
 

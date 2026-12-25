@@ -139,3 +139,61 @@ end
         censored(NegBinomialVector(8.3, [30.0]); upper = [40.0]), [41]
     ) == -Inf
 end
+
+@testitem "a mean that is negative or not finite gives a NaN density" begin
+    using BVDOutbreakSize: safe_rate, SafePoisson, SafeNegBinomial,
+        NegBinomialVector, lognormal_meansd, discretise_censored
+    using Distributions: logpdf, censored, NegativeBinomial
+
+    ## Only a zero is floored.
+    @test safe_rate(0.0) == safe_rate(1.0e-20) == eps()
+    @test safe_rate(3.5) == 3.5
+    @test safe_rate(0.0f0) === eps(Float32)
+    for μ in (-1.0, -1.0e-12, NaN, Inf, -Inf)
+        @test isnan(safe_rate(μ))
+        for x in (0, 3)
+            @test isnan(logpdf(SafePoisson(safe_rate(μ)), x))
+            @test isnan(logpdf(SafeNegBinomial(5.0, μ), x))
+            counts = NegBinomialVector(5.0, [10.0, μ])
+            @test isnan(logpdf(counts, [8, x]))
+            ## At and below the ceiling of a censored count.
+            for upper in (3.0, 100.0)
+                bounded = censored(counts; upper = [100.0, upper])
+                @test isnan(logpdf(bounded, [8, x]))
+            end
+        end
+    end
+    @test isfinite(logpdf(SafePoisson(safe_rate(0.0)), 3))
+    @test isfinite(logpdf(SafeNegBinomial(5.0, 0.0), 3))
+    ## A delay built on one does not throw.
+    @test lognormal_meansd(NaN, 1.0).μ |> isnan
+end
+
+@testitem "the sampler rejects a proposal with a NaN density" begin
+    using BVDOutbreakSize: NegBinomialVector, SafePoisson, safe_rate,
+        default_adtype
+    using Distributions: Normal
+    using Random: Xoshiro
+    using Turing: @model, NUTS, sample
+    import FlexiChains
+
+    ## The mean is infinite over the upper third of the prior, so the sampler
+    ## meets it often. No draw may come from there.
+    @model function overflowing(x, y)
+        θ ~ Normal(0, 1)
+        μ = θ > 0.5 ? oftype(θ, Inf) : zero(θ)
+        x ~ NegBinomialVector(5.0, [3 + μ, 4 + μ])
+        y ~ SafePoisson(safe_rate(2 + μ))
+    end
+    chain = sample(
+        Xoshiro(1), overflowing([4, 3], 2),
+        NUTS(200, 0.8; adtype = default_adtype()), 300; progress = false
+    )
+    θ = vec(collect(chain[:θ]))
+    ## The sampler records each proposal it met there as a numerical error.
+    @test any(chain[FlexiChains.Extra(:numerical_error)])
+    @test length(θ) == 300
+    @test all(<=(0.5), θ)
+    ## The rest of the prior is still explored.
+    @test minimum(θ) < -1
+end

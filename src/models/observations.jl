@@ -287,7 +287,7 @@ cap fixed the censored likelihood is smooth in the sampled demand. A
 `capacity_history` with no counts (empty, or days-only as the predictive
 generator supplies) returns a large finite cap far above any bed count, so
 the censoring is a no-op (a literal `Inf` cannot be used because
-[`safe_rate`](@ref) maps non-finite values to `eps`). A `missing`
+[`safe_rate`](@ref) turns non-finite values into `NaN`). A `missing`
 `iso_obs` skips the occupancy floor.
 
 The latent bed demand is left uncensored, so demand above capacity is
@@ -299,7 +299,7 @@ function censoring_cap(iso_days, iso_obs, capacity_history)
     cdays = Int.(capacity_history.days)
     ccounts = Float64.(capacity_history.counts)
     ## Large finite no-op cap (bed counts are in the hundreds), used when there
-    ## is no recorded capacity. Not `Inf`: `safe_rate` maps non-finite to eps.
+    ## is no recorded capacity. Not `Inf`, which `safe_rate` turns into `NaN`.
     nocap = 1.0e6
     ## Guard on the counts, not the days: the predictive generator passes the
     ## capacity history days-only, and the nearest-day lookup below would

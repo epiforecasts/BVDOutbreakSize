@@ -341,27 +341,13 @@
             patch_args(3, 220, 14, 35)...; perf = true
         )
 
-        ## Floored inputs sit inside the flat region, away from the kink, so
-        ## the finite-difference steps stay on one side: means below the
-        ## `safe_rate` floor and a negative `k` on its fallback. A `k` large
-        ## enough to clamp `p` is too large for a finite-difference step to
-        ## move, so the guarded-inputs item checks that clamp instead.
+        ## A negative `k` sits on its fallback. The guarded-inputs item checks
+        ## a mean on its floor, which a finite-difference step would leave.
         μ = exp.(4 .+ 0.5 .* randn(rng, 60))
         x = rand(rng, 0:120, 60)
         x[3] = 0
         for k in (8.3, 0.7, 150.0)
             add!("k = $k", _logpdf, NegBinomialVector(k, μ), x)
-        end
-        add!(
-            "floored means", _logpdf,
-            NegBinomialVector(8.3, [μ; -1.0; -5.0]), [x; 3; 0]
-        )
-        ## Dispersions at which `k / (k + eps)` rounds to a clamp bound.
-        for k in (0.7, 1.1, 2.17)
-            add!(
-                "floored means, k = $k", _logpdf,
-                NegBinomialVector(k, [-1.0, -5.0, -2.0]), [3, 0, 7]
-            )
         end
         add!("fallback k", _logpdf, NegBinomialVector(-1.0, μ), x)
         add!("empty", _logpdf, NegBinomialVector(8.3, Float64[]), Int[])
@@ -998,6 +984,17 @@ end
     ## At a very large `k` the mean takes the Poisson derivative.
     @test only(mgrad(b -> logpdf(NegBinomialVector(1.0e20, b), x), μ)) ≈
         x ./ μ .- 1
+
+    ## A zero mean is floored and passes no derivative, and the others keep
+    ## theirs. `k / (k + eps)` rounds to a clamp bound at the last two.
+    for k in (8.3, 0.7, 1.1, 2.17)
+        nb(b) = logpdf(NegBinomialVector(k, b), [x; 3; 0])
+        g = only(mgrad(nb, [μ; 0.0; 0.0]))
+        @test all(iszero, g[61:62])
+        @test g[1:60] ≈ only(mgrad(b -> logpdf(NegBinomialVector(k, b), x), μ))
+        ## A mean below zero gives a `NaN` density.
+        @test isnan(nb([μ; -1.0; 0.0]))
+    end
 
     m = 20 .* randn(rng, 60)
     σ = exp.(1 .+ 0.5 .* randn(rng, 60))
