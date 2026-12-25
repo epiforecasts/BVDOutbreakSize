@@ -219,6 +219,35 @@ end
     @test_throws ErrorException patch_headline((; base.C_T_patch), np)
 end
 
+@testitem "joint_log_rt_draws pairs national and province draws" setup = [
+    PatchHeadlineDraws,
+] begin
+    using Dates: Date
+    using DataFrames: nrow, names
+    using BVDOutbreakSize: joint_log_rt_draws, PROVINCE_NAMES
+
+    chn = (; base..., R_T = [1.0 + 0.001 * i for i in 1:nd])
+    cutoff = Date(2026, 12, 21)
+    df = joint_log_rt_draws(chn, np; as_of = cutoff)
+
+    @test names(df) == ["draw", "patch", "as_of", "log_rt"]
+    @test nrow(df) == (np + 1) * nd
+    @test unique(df.patch) == ["national"; PROVINCE_NAMES[1:np]]
+    @test all(==(cutoff), df.as_of)
+    ## Every patch carries each draw once, and the row for draw `i` of
+    ## patch `p` holds the log of that draw's value.
+    for (j, patch) in enumerate(unique(df.patch))
+        rows = df[df.patch .== patch, :]
+        @test rows.draw == 1:nd
+        truth = j == 1 ? chn.R_T : [v[j - 1] for v in chn.R_T_patch]
+        @test rows.log_rt == log.(truth)
+    end
+    ## More patches than names are capped at the names given.
+    @test nrow(
+        joint_log_rt_draws(chn, np; as_of = cutoff, patch_names = ["a"])
+    ) == 2 * nd
+end
+
 @testitem "patch_headline reads importation for the requested patches only" setup = [
     PatchHeadlineDraws,
 ] begin
