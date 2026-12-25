@@ -1026,20 +1026,9 @@ posterior_draws[!, Symbol("rt_state.log_R0")] = log_R0_draws
 posterior_draws = posterior_draws[1:10:end, :]
 CSV.write(joinpath(output_dir, "posterior_draws.csv"), posterior_draws);
 
-## Joint draws of the log reproduction number at the cut-off for the nation
-## and each patch, one row per draw and patch. `draw` indexes the joint fit's
-## draws, so rows sharing it can be used together. Patches take their
-## `PROVINCE_NAMES` keys. Every draw is kept, for their covariance.
-rt_draws = let patches = BVDOutbreakSize._per_patch(
-        chn_joint, :R_T_patch, N_PATCHES
-    )
-    rts = [[vec(Array(chn_joint[:R_T]))]; patches]
-    names = ["national"; PROVINCE_NAMES[1:N_PATCHES]]
-    DataFrame(
-        (; draw, patch, as_of = obs.cutoff, log_rt = log(rt[draw]))
-            for (patch, rt) in zip(names, rts) for draw in eachindex(rt)
-    )
-end
+## Joint log Rt draws at the cut-off, nation and each province. Rows sharing
+## `draw` come from the same posterior draw.
+rt_draws = joint_log_rt_draws(chn_joint, N_PATCHES; as_of = obs.cutoff)
 CSV.write(joinpath(output_dir, "rt_draws.csv"), rt_draws);
 
 ## One- to four-week-ahead forecasts of the observed streams, saved as a

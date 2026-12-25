@@ -1243,7 +1243,9 @@ jobs:
             Model outputs and input data for commit ${{ github.sha }}.
 
             Bundles the posterior summary tables, thinned posterior
-            draws, the latent symptom-onset ("symptomatic cases")
+            draws, the joint draws of the log reproduction number at the
+            cut-off for the nation and each province (`rt_draws.csv`),
+            the latent symptom-onset ("symptomatic cases")
             trajectory over time (`onsets_over_time.csv`), the one- to
             four-week-ahead forecasts of the observed streams
             (`forecast.csv`, with the one-week-back validation forecast in
