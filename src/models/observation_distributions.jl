@@ -89,6 +89,8 @@ Base.minimum(::SafePoisson) = 0
 Base.maximum(::SafePoisson) = Inf
 Distributions.insupport(::SafePoisson, x::Real) = isinteger(x) && x >= 0
 function Distributions.logpdf(d::SafePoisson, x::Real)
+    ## `Poisson` throws on a mean out of its domain.
+    d.λ >= 0 || return oftype(float(d.λ), NaN)
     return logpdf(Poisson(d.λ), x)
 end
 function Base.rand(rng::AbstractRNG, d::SafePoisson)
@@ -261,6 +263,8 @@ function Distributions._logpdf(
     below = x .< upper
     s = logpdf(NegBinomialVector(d.k, d.μ[below]), x[below])
     @inbounds for i in findall(!, below)
+        ## `safe_nbinomial` would replace the mean, so it is passed on here.
+        isnan(safe_rate(d.μ[i])) && return oftype(s, NaN)
         s += x[i] > upper[i] ? oftype(s, -Inf) :
             nbinomial_logtail(safe_nbinomial(d.k, safe_rate(d.μ[i])), x[i])
     end

@@ -330,8 +330,7 @@ end
     beds = BVDOutbreakSize._per_patch(chn, :province_bed_capacity, np)
     short = BVDOutbreakSize._per_patch(chn, :province_bed_shortfall, np)
     ## An extreme prior draw can overflow the renewal over the full horizon.
-    ## The national occupancy is then floored by `safe_rate` but the
-    ## province split is not, so the identities hold on the finite draws.
+    ## The identities are checked on the finite draws.
     fin = reduce(.&, [isfinite.(o) for o in occ])
     @test count(fin) >= length(fin) ÷ 2
     occ = [o[fin] for o in occ]

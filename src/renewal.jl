@@ -4,13 +4,16 @@
 # are applied by daily convolution.
 
 """
-NaN / Inf-safe positive rate. The renewal recursion can transiently
-overflow on extreme NUTS warmup proposals, giving a non-finite expected
-count. A plain `max(x, eps)` would propagate the NaN
-(`max(NaN, eps) = NaN`) and trip the Poisson / NegativeBinomial domain
-check.
+Expected count `x`, with a zero raised to machine epsilon so a count
+distribution about it stays proper. A value that is negative or not finite,
+as when the renewal overflows on an extreme warmup proposal, gives `NaN`.
+The log density is then `NaN` too and the sampler rejects the proposal.
 """
-@inline safe_rate(x) = _safe_rate_on(x) ? x : eps(typeof(x))
+@inline function safe_rate(x)
+    _safe_rate_on(x) && return x
+    e = eps(typeof(x))
+    return zero(x) <= x <= e ? e : oftype(e, NaN)
+end
 
 ## Whether `safe_rate` passes `x` through rather than flooring it, which is
 ## where its slope is one.
@@ -19,9 +22,8 @@ check.
 """
 LogNormal with the given `mean` and standard deviation `sd`, by moment
 matching `var = mean^2 (exp(σ^2) − 1)`. The inputs are passed through
-[`safe_rate`](@ref) first so a NaN-prone warmup proposal cannot push
-`σ = sqrt(log1p(·))` into NaN territory and trip the LogNormal domain
-check. Used by every delay submodel so a delay is parameterised by its
+[`safe_rate`](@ref), and the arguments go unchecked so that a `NaN` one
+reaches the log density instead of throwing. Used by every delay submodel so a delay is parameterised by its
 mean and SD rather than the log-scale parameters.
 """
 function lognormal_meansd(mean, sd)
@@ -29,7 +31,7 @@ function lognormal_meansd(mean, sd)
     s = safe_rate(sd)
     σ2 = log1p((s / m)^2)
     μ = log(m) - σ2 / 2
-    return LogNormal(μ, sqrt(σ2))
+    return LogNormal(μ, sqrt(σ2); check_args = false)
 end
 
 """
