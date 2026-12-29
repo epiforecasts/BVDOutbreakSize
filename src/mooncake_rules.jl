@@ -804,7 +804,7 @@ function _betabinomial_vector_grad(
         n = trials[i]
         x = obs[i]
         (; α, β, pc, p_on, α_on, β_on) = _betabinomial_shapes(p[i], c)
-        ℓ = logpdf(BetaBinomial(n, α, β), x)
+        ℓ = _betabinomial_logpdf(n, α, β, x)
         s += ℓ
         isfinite(ℓ) || continue
         ψ_ab = digamma(α + β) - digamma(n + α + β)

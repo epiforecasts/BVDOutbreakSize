@@ -347,9 +347,22 @@ Base.eltype(::Type{<:BetaBinomialVector}) = Int
 function Distributions._logpdf(d::BetaBinomialVector, x::AbstractVector)
     s = zero(float(promote_type(eltype(d.p), typeof(d.ρ))))
     @inbounds for i in eachindex(d.trials, d.p, x)
-        s += logpdf(safe_betabinomial(d.trials[i], d.p[i], d.ρ), x[i])
+        (; n, α, β) = safe_betabinomial(d.trials[i], d.p[i], d.ρ)
+        s += _betabinomial_logpdf(n, α, β, x[i])
     end
     return s
+end
+
+## `logpdf(BetaBinomial(n, α, β), x)`, in `loggamma`, as Enzyme is several
+## times slower through the `logbeta` that Distributions uses. Each pair of
+## terms cancels exactly when there are no trials.
+@inline function _betabinomial_logpdf(n, α, β, x)
+    s = α + β
+    ℓ = loggamma(s) - loggamma(n + s)
+    0 <= x <= n || return oftype(ℓ, -Inf)
+    return ℓ + (loggamma(x + α) - loggamma(α)) +
+        (loggamma(n - x + β) - loggamma(β)) -
+        log1p(n) - logbeta(x + 1, n - x + 1)
 end
 
 function Distributions._rand!(

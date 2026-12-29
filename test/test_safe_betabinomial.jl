@@ -135,3 +135,20 @@ end
     totals = [round(Int, max(sum(modelled[:, i]), 0.0)) for i in 1:8]
     @test vec(sum(drawn; dims = 1)) == totals
 end
+
+@testitem "BetaBinomialVector scores the Distributions density" begin
+    using BVDOutbreakSize: BetaBinomialVector, safe_betabinomial
+    using Distributions: logpdf
+
+    ## Written in `loggamma`, whose terms cancel near the floor of the
+    ## overdispersion, so that case agrees to fewer digits.
+    for (ρ, atol) in ((0.6, 1.0e-10), (0.05, 1.0e-10), (1.0e-6, 1.0e-7)),
+            n in (0, 1, 7, 300, 5000), p in (1.0e-9, 0.02, 0.5, 0.98)
+
+        for x in unique((0, n ÷ 3, n))
+            @test logpdf(BetaBinomialVector([n], [p], ρ), [x]) ≈
+                logpdf(safe_betabinomial(n, p, ρ), x) atol = atol rtol = 1.0e-11
+        end
+    end
+    @test logpdf(BetaBinomialVector([5], [0.3], 0.1), [6]) == -Inf
+end
