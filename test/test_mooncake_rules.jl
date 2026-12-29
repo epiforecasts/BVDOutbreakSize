@@ -349,7 +349,6 @@
         for k in (8.3, 0.7, 150.0)
             add!("k = $k", _logpdf, NegBinomialVector(k, μ), x)
         end
-        add!("fallback k", _logpdf, NegBinomialVector(-1.0, μ), x)
         add!("empty", _logpdf, NegBinomialVector(8.3, Float64[]), Int[])
         add!(
             "n = 220", _logpdf,
@@ -445,10 +444,6 @@
         add!(
             "float increments", _logpdf, StudentTVector(m, σ, 4.0),
             m .+ 3 .* σ .* randn(rng, 60)
-        )
-        add!(
-            "floored scales", _logpdf,
-            StudentTVector([m; -2.0; 1.0], [σ; -1.0; -3.0], 4.0), [y; 1; -4]
         )
         add!("default ν", _logpdf, StudentTVector(m, σ, -1.0), y)
         add!(
@@ -1005,6 +1000,15 @@ end
     )
     @test iszero(gσ[61])
     @test !iszero(gm[61])
+    ## A dispersion or scale below zero gives a `NaN` density through the
+    ## rules too.
+    for (f, v) in (
+            (a -> logpdf(NegBinomialVector(a, μ), x), -1.0),
+            (b -> logpdf(StudentTVector([m; 1.0], b, 4.0), [y; -4]), [σ; -3.0]),
+        )
+        rule = Mooncake.build_rrule(f, v)
+        @test isnan(first(Mooncake.value_and_gradient!!(rule, f, v)))
+    end
     ## A defaulted `ν` passes no derivative.
     @test iszero(only(mgrad(d -> logpdf(StudentTVector(m, σ, d), y), -1.0)))
 
