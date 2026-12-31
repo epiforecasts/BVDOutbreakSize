@@ -16,8 +16,9 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ### Data
 
-- The model cut-off advances from SitRep 200 (30 November) to SitRep 227 (27 December) (#1294, #1296, #1302, #1308, #1309, #1312).
-  SitReps 201 to 227 print no symptom-onset figure.
+- The model cut-off advances from SitRep 200 (30 November) to SitRep 228 (28 December) (#1294, #1296, #1302, #1308, #1309, #1312).
+  SitReps 201 to 228 print no symptom-onset figure.
+  SitRep 228 adds Kamango (Nord-Kivu) as a new health zone, and its cumulative deaths rise 45 against the 43 it prints while Ituri's zones are harmonised.
   SitRep 226 harmonises the Kayna and Alimbongo zones, adding 34 cases and 14 deaths beyond its printed daily counts.
   Its isolation tile excludes Nord-Kivu, so that day is left out of the national isolation series.
   SitRep 213 adds a Nord-Ubangi case and death that its printed daily counts do not carry, and the cumulative totals include them.
