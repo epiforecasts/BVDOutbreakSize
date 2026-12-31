@@ -23,6 +23,7 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   So does a dispersion, a share, a scale or a delay that is not finite, or a delay with no mass inside its window.
   Before, each was replaced by a stand-in value, which could hide a fault.
   Values near the fit are unchanged.
+- A health-zone draw in which no zone of a province has any force of infection, but the province has infections, gives `NaN` rather than no infections.
 - Test positivity, the reporting level of the onset curve and the recovery probability are written so that they stay between zero and one, and their limits are removed.
   Values are unchanged to rounding.
 
@@ -34,7 +35,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   Each seed now gives a different outbreak, so earlier recovery results do not carry over (#1315).
 - Enzyme differentiates the joint and the health-zone model on Julia 1.13 and matches Mooncake.
   Mooncake stays the default, as Enzyme takes about half an hour to compile the joint and is slower per gradient.
-- CensoredDistributions and ComposableRecurrences are pinned to development commits ahead of their 0.3 releases.
+- CensoredDistributions, ComposableRecurrences and ComposableTimeSeries are pinned to development commits ahead of their releases.
+  ConvolvedDistributions and EpiAwareADTools are listed only to be pinned, as Julia 1.12 needs both to resolve, and go once they are released.
   The delay discretisation takes its daily masses from ComposableRecurrences.
   The zone model reads its imports from the recurrence, and `zone_mixed_outputs` is removed.
 - The random walk on log Rt is ComposableTimeSeries' `RandomWalk`, and `RandomWalkVector` is removed.

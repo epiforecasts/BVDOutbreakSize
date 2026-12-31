@@ -965,7 +965,8 @@ end
             [m; syn.delay_params[2:end]]
         ).g for m in gi_means
     ]
-    @test vd.g ≈ mean(per_draw) rtol = 1.0e-12
+    ## The daily masses of a Gamma are accurate to about 1e-9.
+    @test vd.g ≈ mean(per_draw) rtol = 1.0e-9
     @test vd.delay_log_draws[:, 1] ≈ log.(gi_means)
     @test vd.delay_log_draws[1, 2:end] ≈ log.(syn.delay_params[2:end])
     @test size(vd.delay_log_draws) == (4, 12)

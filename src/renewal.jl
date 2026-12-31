@@ -321,13 +321,14 @@ function patch_infections(
         depletion = Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
     )
     renewal = Recurrence(g; modifiers)
-    ## With the history joined, the run starts with the seeds and the
-    ## arrivals are zero over them.
     (; y, trace) = renewal(
-        Rt_matrix; history = seeds_matrix, start = L + 1,
-        record = Trace(), include_history = true
+        Rt_matrix; history = seeds_matrix, start = L + 1, record = Trace()
     )
-    return (; infections = y, trace.importation)
+    ## The arrivals are zero over the seeds.
+    return (;
+        infections = hcat(seeds_matrix, y),
+        importation = hcat(zeros(Tp, np, L), collect(trace.importation)),
+    )
 end
 
 """

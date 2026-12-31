@@ -15,11 +15,13 @@ CensoredDistributions = "b2eeebe4-5992-4301-9193-7ebc9f62c855"
 Chain = "8be319e6-bccf-4806-a6f7-6fae938471bc"
 ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
 ComposableTimeSeries = "c9820dea-cbf3-45c8-b407-826debc66822"
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 DataFramesMeta = "1313f7d8-7da2-5740-9ea0-a2ca25f37964"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 DocStringExtensions = "ffbed154-4ef7-542d-bbb7-c09d3a79fcae"
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 FlexiChains = "4a37a8b9-6e57-4b92-8664-298d46e639f7"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
@@ -39,9 +41,13 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [sources]
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "3f26b2a4ebdfa0a11f936bc50e1875e0c5210a3c"}  # pragma: allowlist secret
-ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "6300de35a3ddc89fe3d80754ee67dbbdc580f973"}  # pragma: allowlist secret
-ComposableTimeSeries = {url = "https://github.com/EpiAware/ComposableTimeSeries.jl", rev = "75679dd0079375d5b42527d414fecb3edb82f47c"}  # pragma: allowlist secret
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "55c5c3d9f8e7bae0326ceb6e01be9704d10a724f"}  # pragma: allowlist secret
+ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "39d24e3adab03f788a7f272426a76fe4a00c1bda"}  # pragma: allowlist secret
+ComposableTimeSeries = {url = "https://github.com/EpiAware/ComposableTimeSeries.jl", rev = "ccda18978c633222d9b21663952528c2567e2094"}  # pragma: allowlist secret
+# Neither is used here. Both let Julia 1.12 resolve, as it does not follow the
+# pins of the packages above, and both go once those packages are released.
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "5a93474bd87ce414ba406162b4599641018da33b"}  # pragma: allowlist secret
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "c487848818efb9f158ea0a6be7190251ac3a59c3"}  # pragma: allowlist secret
 
 [weakdeps]
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
@@ -60,12 +66,14 @@ CensoredDistributions = "0.3"
 Chain = "0.6, 1"
 ComposableRecurrences = "0.3"
 ComposableTimeSeries = "0.1"
+ConvolvedDistributions = "0.5"
 DataFrames = "1.8.2"
 DataFramesMeta = "0.15"
 Dates = "1"
 Distributions = "0.25.129"
 DocStringExtensions = "0.9.5, 0.10"
 Enzyme = "0.13"
+EpiAwareADTools = "0.2.5"
 FlexiChains = "0.6.32, 0.7"
 ForwardDiff = "1.4.1"
 JSON = "1"

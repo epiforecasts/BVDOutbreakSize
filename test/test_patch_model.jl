@@ -1890,9 +1890,9 @@ end
     using Random: Xoshiro
 
     n, np, rt_start, bp = 60, 3, 30, 10
-    ## A flat kernel, so the importation a province receives is the sum of
-    ## what the other two send at their own intensities and nothing else.
-    K = [p == q ? 0.0 : 1.0 for p in 1:np, q in 1:np]
+    ## A flat kernel, so the importation a province receives is half
+    ## the sum of what the other two send at their own intensities.
+    K = [p == q ? 0.0 : 0.5 for p in 1:np, q in 1:np]
     base = patch_infection_model(
         n, np; breakpoint = bp, rt_start,
         importation_kernel = K

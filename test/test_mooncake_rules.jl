@@ -127,16 +127,11 @@
 
     ## Health-zone renewal inputs: `sizes` zones per patch on an `nd`-day
     ## grid opening at day `t0`, with the parent trajectories reaching the
-    ## last day. The within block is zero on the diagonal and across
-    ## patches and normalised down each origin's column, the between block
-    ## zero within a patch. `quiet` underflows every deviation, so every
-    ## zone's force is zero, every patch total sits on its floor and the
-    ## import pattern is empty; that whole region is flat, so the
-    ## finite-difference steps stay off the floor's kink. `mixing = false`
-    ## takes the unmixed signature.
-    function zone_args(
-            rng, sizes; nd = 12, t0 = 4, L = 4, mixing = true, quiet = false
-        )
+    ## last day. The within block is normalised down each origin's column.
+    ## The entries that are zero in the model, a zone to itself and to the
+    ## other block's patches, are 0.02 here, as finite differences would take
+    ## a zero below its range. `mixing = false` takes the unmixed signature.
+    function zone_args(rng, sizes; nd = 12, t0 = 4, L = 4, mixing = true)
         np, nz = length(sizes), sum(sizes)
         n = t0 + nd - 1
         patch_of_zone = reduce(
@@ -147,7 +142,7 @@
             push!(ranges, start:(start + k - 1))
             start += k
         end
-        δ = quiet ? fill(-2.0e3, nd, nz) : 0.3 .* randn(rng, nd, nz)
+        δ = 0.3 .* randn(rng, nd, nz)
         w0 = reduce(
             vcat, [(w = rand(rng, k) .+ 0.2; w ./ sum(w)) for k in sizes];
             init = Float64[]
@@ -157,13 +152,13 @@
             abs.(randn(rng, np, n)) .+ 0.5,
         )
         mixing || return (base..., nothing, nothing)
-        within, between = zeros(nz, nz), zeros(nz, nz)
+        within, between = fill(0.02, nz, nz), fill(0.02, nz, nz)
         for a in 1:nz, b in 1:nz
             a == b && continue
             if patch_of_zone[a] == patch_of_zone[b]
-                within[a, b] = rand(rng)
+                within[a, b] = 0.5 + 0.5 * rand(rng)
             else
-                between[a, b] = rand(rng)
+                between[a, b] = 0.5 + 0.5 * rand(rng)
             end
         end
         for zs in ranges, b in zs
@@ -348,14 +343,16 @@
             rand(rng, 14) .+ 1, 2.7e7; perf = true
         )
 
-        ## No self-importation, a daily importation intensity per patch and
-        ## one pool per patch.
+        ## A daily importation intensity per patch and one pool per patch.
+        ## The kernel's diagonal, which importation ignores, is above zero
+        ## as finite differences would take a zero below its range.
         function patch_args(np, n, L, G; pool = 1.0e6, rng = rng)
-            K = rand(rng, np, np) .* 0.2
-            foreach(p -> K[p, p] = 0, 1:np)
+            K = 0.05 .+ 0.15 .* rand(rng, np, np)
+            foreach(p -> K[p, p] = 0.02, 1:np)
             return (
                 abs.(randn(rng, np, n)) .* 0.3 .+ 1.0, pmf(rng, G),
-                rand(rng, np, L) .+ 1.0, K, rand(rng, np, n) .* 0.5,
+                rand(rng, np, L) .+ 1.0, K,
+                0.05 .+ 0.4 .* rand(rng, np, n),
                 pool .* (rand(prng, np) .+ 0.5),
             )
         end
@@ -553,27 +550,16 @@
 
         ## The health-zone renewal on two patches of three and two zones,
         ## and the branches of its coupled loop: the import pattern the
-        ## other patch sets, a patch with no zones, a generation interval
-        ## longer than the grid, and every patch total on its floor, where
-        ## the import pattern is empty too and the arrivals take the
-        ## fallback that splits them on the mixed force. The unmixed
-        ## signature takes `nothing` for both mixing arguments. The cases
-        ## draw from their own stream so the cases after them keep their
-        ## inputs.
+        ## other patch sets, a patch with no zones and a generation interval
+        ## longer than the grid. The unmixed signature takes `nothing` for
+        ## both mixing arguments. The cases draw from their own stream so the
+        ## cases after them keep their inputs.
         zone = zone_share_renewal_kernel
         zrng = Xoshiro(779)
         add!("2 patches", zone, zone_args(zrng, [3, 2])...)
         add!("unmixed", zone, zone_args(zrng, [3, 2]; mixing = false)...)
         add!("patch with no zones", zone, zone_args(zrng, [3, 0, 2])...)
         add!("G > n", zone, zone_args(zrng, [3, 2]; nd = 3, L = 6)...)
-        add!(
-            "floored patch totals", zone,
-            zone_args(zrng, [3, 2]; quiet = true)...
-        )
-        add!(
-            "floored patch totals, unmixed", zone,
-            zone_args(zrng, [3, 2]; mixing = false, quiet = true)...
-        )
         add!(
             "62 zones, n = 220", zone,
             zone_args(zrng, [21, 21, 20]; nd = 220, t0 = 30, L = 12)...;
@@ -1110,9 +1096,8 @@ end
     @test iszero(only(mgrad(d -> logpdf(StudentTVector(m, σ, d), y), -1.0)))
 
     ## Deviations far enough below zero that every zone's force underflows
-    ## leave each patch total on its floor. The shares and the infections
-    ## are then zero whatever the deviations and the patch trajectories do,
-    ## so neither takes a derivative.
+    ## leave nothing to share a patch's infections over, so the draw is
+    ## rejected.
     nd, nz, np, t0 = 6, 4, 2, 3
     ranges = [1:2, 3:4]
     n = t0 + nd - 1
@@ -1122,13 +1107,9 @@ end
     renewal(Ib, δ) = zone_share_renewal_kernel(
         Ib, g, δ, w0, ranges, t0, fp, nothing, nothing
     )
-    gIb, gδ = mgrad(
-        (Ib, δ) -> sum(renewal(Ib, δ).shares) +
-            sum(renewal(Ib, δ).infections),
-        rand(rng, np, n) .+ 1.0, fill(-2.0e3, nd, nz)
+    @test all(
+        isnan, renewal(rand(rng, np, n) .+ 1.0, fill(-2.0e3, nd, nz)).shares
     )
-    @test all(iszero, gIb)
-    @test all(iszero, gδ)
 
     ## A day with no patch stock splits its demand equally, so the stocks
     ## take no derivative there and the demand takes the mean cotangent.
