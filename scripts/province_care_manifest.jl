@@ -124,6 +124,15 @@ const STALE = Dict(
     ## Sud-Ubangi's paragraph repeats SitRep 205's word for word (6 suspects,
     ## 5 a Mbaya et 1 decharge a Gemena, 10 % (6/60), 20 % (6/30)).
     (207, "sud_ubangi") => "word-for-word repeat of SitRep 205",
+    ## Sud-Ubangi's paragraph dates its own figures to "période 08–10/12/2026"
+    ## (2 suspects en report, 2 admissions, 0 sortie, 2 au lit), nine days
+    ## before the 19 December report date, and the surveillance section notes
+    ## "tableaux non actualisés à la date du jour au Sud-Ubangi".
+    (219, "sud_ubangi") => "figures dated 8-10 December, not the report date",
+    ## Sud-Ubangi's paragraph again dates its figures to "référence 10/12"
+    ## (2 suspects en report/admission/au lit, 3 %), ten days before the 20
+    ## December report date.
+    (220, "sud_ubangi") => "figures dated 10 December, not the report date",
 )
 const MISPRINTED = Dict(
     (164, "nord_kivu", :admissions_24h) =>

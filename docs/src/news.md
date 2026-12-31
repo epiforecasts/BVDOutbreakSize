@@ -5,6 +5,10 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ## Unreleased
 
+### Report
+
+- Each results release has `rt_draws.csv`, the joint draws of the log reproduction number at the cut-off for the nation and each province (#1235).
+
 ### Model
 
 - The negative binomial count streams score each count from its dispersion and mean rather than from a success probability.
@@ -18,6 +22,8 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ### Infrastructure
 
+- A health-zone fit is reused only with the national fit it was made from (#1311).
+  Its cache key now holds a digest of that fit, and its artifact no longer carries a copy of it.
 - The recovery check draws its simulated outbreaks from the prior the model is fitted with, including the term that ties the onset-to-sample delay to its published mean and median.
   Each seed now gives a different outbreak, so earlier recovery results do not carry over (#1315).
 - Enzyme differentiates the joint and the health-zone model on Julia 1.13 and matches Mooncake.
@@ -37,11 +43,15 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 ### Data
 
-- The model cut-off advances from SitRep 200 (30 November) to SitRep 218 (18 December) (#1294, #1296, #1302, #1308).
-  SitReps 201 to 218 print no symptom-onset figure.
+- The model cut-off advances from SitRep 200 (30 November) to SitRep 228 (28 December) (#1294, #1296, #1302, #1308, #1309, #1312).
+  SitReps 201 to 228 print no symptom-onset figure.
+  SitRep 228 adds Kamango (Nord-Kivu) as a new health zone, and its cumulative deaths rise 45 against the 43 it prints while Ituri's zones are harmonised.
+  SitRep 226 harmonises the Kayna and Alimbongo zones, adding 34 cases and 14 deaths beyond its printed daily counts.
+  Its isolation tile excludes Nord-Kivu, so that day is left out of the national isolation series.
   SitRep 213 adds a Nord-Ubangi case and death that its printed daily counts do not carry, and the cumulative totals include them.
   SitRep 212's laboratory bullets carry the editors' working notes, so only its unambiguous counts enter.
   The isolation tile of SitRep 203 is left out, since it sits below its province paragraphs.
+  The Sud-Ubangi care paragraphs of SitReps 219 and 220 describe 8 to 10 December, so they are left out of the province isolation block.
   Fitted values change with the new data.
 
 ## v4.0.0

@@ -73,7 +73,8 @@ A closure in a model body must not box its captures.
 
 Julia boxes a local variable when a closure captures it and something later reassigns it.
 The variable becomes a `Core.Box` and is type-unstable at every use.
-Mooncake answers type instability with a `DynamicDerivedRule`, a dictionary lookup per call site on every gradient evaluation, and Enzyme's reverse mode cannot differentiate through a box at all.
+Mooncake answers type instability with a `DynamicDerivedRule`, a dictionary lookup per call site on every gradient evaluation.
+Enzyme gives the right gradient through a box, but a small function with one can take about a hundred times as long as the same function without.
 
 A box has no failure mode, which is why one can sit in the code for a long time.
 Gradients, the log-density and the parameter count are all correct, so the only symptom is an unexplained ratio of gradient time to primal time.
@@ -175,6 +176,10 @@ Fits are cached under `logs/fit_cache`, keyed on a content hash.
 - The bytes of each file in `FIT_SOURCE_FILES`: the files under `src/models/`, `renewal.jl`, `sum_to_zero.jl`, `mooncake_rules.jl`, `sampling.jl`, `constants.jl`, `data.jl` and `onset_curve.jl` in `src/`, and the cache code itself.
 - Every file under `data/` except those named in `FIT_DATA_EXCLUDE`.
 - The cache schema version and the sampler settings, `joint_sampler_args()`, which every fit shares.
+
+The health-zone fits `local` and `local_frozen_validation` are made from the draws of another fit, `joint` and `frozen_validation`.
+Their keys also hold a digest of that fit's file, so they are refitted when it is.
+A page that finds a zone fit made from another parent stops and names both.
 
 Any edit to one of those files, a comment included, changes the key for every fit.
 In CI that is a cold refit of every model, which takes hours.
