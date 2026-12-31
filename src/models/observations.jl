@@ -2644,10 +2644,8 @@ in-care fraction and the daily series for forecasting and replication.
     ## The split census is identified only when the borrowed hazard is
     ## non-zero (a lab stream supplies it). With a structural zero the
     ## confirmed sub-stock is empty, so the split likelihood no-ops and
-    ## those days stay on the total.
-    split_active = any(
-        >(zero(eltype(borrowed_hazard))), upto(borrowed_hazard, nc)
-    )
+    ## those days stay on the total. A `NaN` hazard is not a structural zero.
+    split_active = any(!iszero, upto(borrowed_hazard, nc))
 
     ## In-care confirmation-rate modifier ρ = exp(γ_conf) on the borrowed
     ## hazard. Sampled only when the hazard is non-zero, so no unidentified

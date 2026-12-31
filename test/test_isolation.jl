@@ -797,6 +797,35 @@ end
     end
 end
 
+@testitem "occupancy split: a NaN confirmation hazard gives a NaN density" begin
+    using BVDOutbreakSize: treatment_flow_model
+    using Turing: DynamicPPL
+    using LogDensityProblems: logdensity
+    using Random: Xoshiro
+
+    ## Simulated occupancy holds only the days without a printed split. The
+    ## split days have to stay out of the total when the hazard is `NaN` too,
+    ## or the days and the counts no longer match and the density throws.
+    n = 40
+    days, split_days = collect(26:40), collect(31:35)
+    counts = collect(120:3:162)
+    history(d, c) = (; days = d, counts = c)
+    model(hazard) = treatment_flow_model(
+        history(days, counts), fill(20.0, n), fill(30.0, n), 0.7, 0.3;
+        conf_hazard_daily = fill(hazard, n),
+        confirmed_incare_history = history(split_days, fill(60, 5)),
+        suspect_incare_history = history(split_days, fill(70, 5)),
+        simulated = (; isolation = counts[[!(d in split_days) for d in days]])
+    )
+    vi = DynamicPPL.VarInfo(Xoshiro(1), model(0.1))
+    x = collect(vi[:])
+    density(m) = logdensity(
+        DynamicPPL.LogDensityFunction(m, DynamicPPL.getlogjoint, vi), x
+    )
+    @test isfinite(density(model(0.1)))
+    @test isnan(density(model(NaN)))
+end
+
 @testitem "cumulative_occupancy_offset: accumulates from the break day" begin
     using BVDOutbreakSize: cumulative_occupancy_offset
     iso_days = [10, 11, 12, 13, 14]
