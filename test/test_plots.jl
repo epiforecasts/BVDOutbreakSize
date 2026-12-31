@@ -13,7 +13,7 @@ end
 ] begin
     using Random: MersenneTwister
     using BVDOutbreakSize: plot_cumulative_cases, plot_density_overlay,
-        plot_posterior_predictive, plot_prior_predictive
+        plot_posterior_predictive
     rng = MersenneTwister(4)
     a = randn(rng, 300) .* 50 .+ 400
     b = randn(rng, 300) .* 80 .+ 600
@@ -29,12 +29,10 @@ end
         @test fg.figure isa CairoMakie.Makie.Figure
     end
 
-    ## The prior and posterior predictive panels take the same arguments.
     pp_exports = rand(rng, 0:10, 500)
     pp_deaths = rand(rng, 0:5, 500)
-    for f in (plot_posterior_predictive, plot_prior_predictive)
-        @test f(pp_exports, pp_deaths, 3, 1) isa CairoMakie.Makie.Figure
-    end
+    @test plot_posterior_predictive(pp_exports, pp_deaths, 3, 1) isa
+        CairoMakie.Makie.Figure
 
     ## The optional streams add panels to the posterior predictive.
     fig = plot_posterior_predictive(
@@ -47,29 +45,7 @@ end
     @test fig isa CairoMakie.Makie.Figure
 end
 
-@testitem "plot_posterior_predictive_grid lays out four columns" setup = [
-    HeadlessMakie,
-] begin
-    using Random: MersenneTwister
-    using BVDOutbreakSize
-    rng = MersenneTwister(17)
-    streams = (;
-        exports = rand(rng, 0:10, 300),
-        exports_deaths = rand(rng, 0:3, 300),
-        deaths = rand(rng, 0:60, 300),
-        cases = rand(rng, 0:30, 300),
-    )
-    observed = (;
-        exports = 2, exports_deaths = 1,
-        deaths = 40, cases = 20,
-    )
-    fig = BVDOutbreakSize.plot_posterior_predictive_grid(;
-        individual = streams, joint = streams, observed = observed
-    )
-    @test fig isa CairoMakie.Makie.Figure
-end
-
-@testitem "plot_posterior_predictive_grid floats vector draws" setup = [
+@testitem "plot_posterior_predictive floats vector draws" setup = [
     HeadlessMakie,
 ] begin
     ## predict returns vector-valued observations (e.g. per-vintage
@@ -79,18 +55,10 @@ end
     using BVDOutbreakSize
     rng = MersenneTwister(23)
     vecdraws(n, r) = [rand(rng, r, 1) for _ in 1:n]
-    streams = (;
-        exports = rand(rng, 0:10, 300),
-        exports_deaths = rand(rng, 0:3, 300),
-        deaths = vecdraws(300, 0:60),
-        cases = vecdraws(300, 0:30),
-    )
-    observed = (;
-        exports = 2, exports_deaths = 1,
-        deaths = 40, cases = 20,
-    )
-    fig = BVDOutbreakSize.plot_posterior_predictive_grid(;
-        individual = streams, joint = streams, observed = observed
+    fig = plot_posterior_predictive(
+        rand(rng, 0:10, 300), vecdraws(300, 0:60), 2, 40;
+        pp_exports_deaths = rand(rng, 0:3, 300), obs_exports_deaths = 1,
+        pp_cases = vecdraws(300, 0:30), obs_cases = 20
     )
     @test fig isa CairoMakie.Makie.Figure
     ## Saving forces Makie to compute data limits, where the

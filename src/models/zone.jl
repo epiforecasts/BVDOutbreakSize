@@ -1268,38 +1268,6 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Log probability mass of counts `y` under a Dirichlet-multinomial with
-concentration vector `α`, `Σ y` trials:
-
-```math
-\\log \\frac{N!\\,Γ(A)}{Γ(N + A)}
-+ \\sum_i \\log \\frac{Γ(y_i + α_i)}{Γ(α_i)\\, y_i!},
-\\qquad A = \\sum_i α_i.
-```
-
-Plain arithmetic and `loggamma`, so it differentiates under Mooncake.
-"""
-function dirichlet_multinomial_logpdf(
-        y::AbstractVector{<:Integer},
-        α::AbstractVector
-    )
-    Tp = float(eltype(α))
-    N = 0
-    A = zero(Tp)
-    @inbounds for i in eachindex(y, α)
-        N += y[i]
-        A += α[i]
-    end
-    lp = loggamma(Tp(N + 1)) + loggamma(A) - loggamma(N + A)
-    @inbounds for i in eachindex(y, α)
-        lp += loggamma(y[i] + α[i]) - loggamma(α[i]) - loggamma(Tp(y[i] + 1))
-    end
-    return lp
-end
-
-"""
-$(TYPEDSIGNATURES)
-
 The composition log likelihood summed over the scored cells: for cell `c`,
 patch `cell_patch[c]` at vintage `cell_vintage[c]` with allocated total
 `cell_total[c]`, the observed zone counts in `counts` `(n_zones ×

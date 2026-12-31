@@ -1467,24 +1467,6 @@ function _stream_series(obs, stream)
 end
 
 """
-Date `stream` was first reported in `obs`, or `missing` when `obs` does
-not carry the stream or the stream has no vintages. This is the date of
-the stream's first vintage, where its series begins.
-
-The Uganda exports are a dated list of detections rather than a series of
-vintages, so their first reported date is the earlier of the first
-detected import and the first detected import death.
-
-A `:province` or `:zone` stream is a block of dated series, so its first
-reported date is the vintage its block was first printed on.
-"""
-function stream_first_date(obs, stream)::Union{Date, Missing}
-    return history_first_date(
-        day -> grid_date(obs, day), _stream_series(obs, stream)
-    )
-end
-
-"""
 Date `stream` was last reported in `obs`, or `missing` when `obs` does
 not carry the stream or the stream has no vintages. This is the date of
 the stream's last vintage, since past it the series is only ever repeated

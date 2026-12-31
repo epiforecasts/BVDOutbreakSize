@@ -41,6 +41,12 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   The zone model reads its imports from the recurrence, and `zone_mixed_outputs` is removed.
 - The random walk on log Rt is ComposableTimeSeries' `RandomWalk`, and `RandomWalkVector` is removed.
 - The lower compat bounds of Distributions and SpecialFunctions rise to 0.25.130 and 2.5, which EpiAwareADTools needs.
+- Functions that nothing but the tests used are removed.
+  `stream_first_date` is `history_first_date` on the stream's history.
+  `plot_prior_predictive` is `plot_posterior_predictive` with `predictive_label = "Prior"`, and `plot_posterior_predictive_grid` is that function once for each fit.
+  `comparison_table` compared an outbreak size with the intervals `posterior_summary` gives.
+  `province_share_draws` divided the draws of `forecast_provinces` by their total.
+  `independent_ascertainment_model` has no replacement, and the model uses `pooled_ascertainment_model`.
 - Turing is limited to 0.46 for the refit that follows this change, so that the sampler stays the same.
   The limit is temporary.
 - The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).

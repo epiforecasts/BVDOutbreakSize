@@ -1540,32 +1540,6 @@ length-`n_streams` vector.
 end
 
 """
-Independent ascertainment fractions for the DRC and Uganda surveillance
-systems. The two countries run different systems, DRC passive community
-surveillance and Uganda point-of-entry or hospital detection, so each
-ascertainment fraction has its own logit-scale prior with no shared
-parameter. An alternative to the composer-default
-[`pooled_ascertainment_model`](@ref) for sensitivity analyses that do not
-share strength between the two systems.
-
-Both fractions default to a logit-Normal prior centred on a reporting
-fraction of 0.75 with SD 0.6 (95% support roughly 0.48–0.91), reflecting
-the active case-finding and contact tracing of a declared Ebola response
-rather than baseline passive surveillance. Pass `drc_prior` /
-`uganda_prior` to set the two systems' priors separately.
-"""
-@model function independent_ascertainment_model(;
-        drc_prior = Normal(logit(0.75), 0.6),
-        uganda_prior = Normal(logit(0.75), 0.6)
-    )
-    logit_p_drc ~ drc_prior
-    logit_p_uganda ~ uganda_prior
-    p_drc := logistic(logit_p_drc)
-    p_uganda := logistic(logit_p_uganda)
-    return (; logit_p_drc, logit_p_uganda, p_drc, p_uganda)
-end
-
-"""
 Partially pooled ascertainment fractions for the DRC and Uganda
 surveillance systems, sampled in non-centred form to avoid the funnel
 geometry. Both logit-scale fractions share a hyperprior with mean `μ`

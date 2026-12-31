@@ -616,9 +616,9 @@ end
     end
 end
 
-@testitem "a block's first and last vintage read off one series" begin
+@testitem "a block's last vintage reads off one series" begin
     using Dates: Date, Day
-    using BVDOutbreakSize: stream_first_date, stream_last_date
+    using BVDOutbreakSize: stream_last_date
     cutoff = Date("2026-09-19")
     n = 100
     series(day) = (; days = [day - 1, day], counts = [1, 2])
@@ -638,14 +638,8 @@ end
     )
     @test stream_last_date(obs, :province_confirmed) == cutoff
     @test stream_last_date(obs, :zone_confirmed) == cutoff - Day(5)
-    ## The block flattens to one dated series, so its first vintage falls
-    ## out of the same helper: the day the block was first printed.
-    @test stream_first_date(obs, :province_confirmed) == cutoff - Day(4)
-    @test stream_first_date(obs, :zone_confirmed) == cutoff - Day(6)
     ## An empty block, and one absent from the observation set, report no
-    ## date rather than an error, at either end.
-    for f in (stream_first_date, stream_last_date)
-        @test ismissing(f(obs, :zone_deaths))
-        @test ismissing(f(obs, :province_deaths))
-    end
+    ## date rather than an error.
+    @test ismissing(stream_last_date(obs, :zone_deaths))
+    @test ismissing(stream_last_date(obs, :province_deaths))
 end
