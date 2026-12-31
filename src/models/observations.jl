@@ -431,6 +431,12 @@ function confirmed_break_offset(late_days, break_days, b)
     return Δ
 end
 
+## Expected counts after a fitted break step, which can be larger than the
+## count it corrects. The floor is zero, and [`safe_rate`](@ref) in the count
+## densities raises a zero to a tiny mean. So a draw with such a step is
+## penalised, not rejected as one with a negative mean is.
+_floor_stepped(means) = max.(means, zero.(means))
+
 """
 DRC suspected-deaths likelihood, per-vintage time series. Convolves the
 daily onsets with the sampled onset-to-death delay, scales by the CFR and
@@ -1284,7 +1290,7 @@ quantities.
         windows.late_days,
         conf_brk_days, cb
     )
-    late_mean = late_p .* late_volume .+ late_break_offset
+    late_mean = _floor_stepped(late_p .* late_volume .+ late_break_offset)
     ## Observed late increments: anchored days (24h denominator) carry the
     ## confirmed increment clamped into the Binomial support, unanchored days
     ## the increment itself.
@@ -1719,8 +1725,9 @@ positivity and the expected confirmed-death count.
         )
         cdb = cd_brk_centre .+ confirmed_break_sd .* cdeath_step
     end
-    modelled_inc = modelled_inc .+
-        confirmed_break_offset(vobs.days, cd_brk_days, cdb)
+    modelled_inc = _floor_stepped(
+        modelled_inc .+ confirmed_break_offset(vobs.days, cd_brk_days, cdb)
+    )
     ## The cut-off scalar is the generator gate, as in `confirmed_cases_model`.
     ## Nulling it leaves `predict` to resample the increments while the dated
     ## history still supplies the vintage grid and the break-step centres, so
@@ -2761,7 +2768,7 @@ in-care fraction and the daily series for forecasting and replication.
         occ_offset
     )
     abscond_daily = census.abscond
-    occ_obs_total = census.total
+    occ_obs_total = _floor_stepped(census.total)
     conf_split = census.confirmed
     susp_split = census.suspect
 

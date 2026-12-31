@@ -311,6 +311,10 @@ end
     ## increment is 429 - 60 = 369, so a gross of 369 pins the step at zero
     ## while 97 pins it at 272.
     @test logjoint(build(0.0, [369]), θ) != logjoint(m, θ)
+
+    ## A step that takes the modelled count below zero is penalised, as one
+    ## that empties it is, not rejected.
+    @test isfinite(logjoint(build(0.0, [5_000]), θ))
 end
 
 @testitem "confirmed break day is sampled and keeps the likelihood finite" begin
