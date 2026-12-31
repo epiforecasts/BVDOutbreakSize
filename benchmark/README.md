@@ -164,8 +164,10 @@ Mooncake alone takes about 39 minutes on a cold runner.
 Every (component, backend) pair is smoke-tested before it is registered: the gradient is taken once and checked finite and non-trivial.
 A pair that throws or comes back degenerate is skipped with a line on stderr, so the suite runs unattended rather than aborting on a backend that cannot compile a component.
 
-Enzyme cannot differentiate `bvd_joint`, for two stacked reasons: boxed `map(do)` closures in the model, and then an upstream `nodecayed_phis!` LLVM bug once those are removed.
-That is [issue #445](https://github.com/epiforecasts/BVDOutbreakSize/issues/445), and it is the standing reason for the smoke test.
+Enzyme cannot yet be used on `bvd_joint`.
+With Enzyme 0.13.244 on Julia 1.13.5, its first gradient had not compiled after 75 minutes.
+`patch_infection_model (coupled)`, the province model of the fitted joint, stops with a type analysis error.
+[Issue #445](https://github.com/epiforecasts/BVDOutbreakSize/issues/445) tracks this, and it is the standing reason for the smoke test.
 
 The suite is built once per revision, so the smoke test runs against each revision's own `src/`.
 Because a pair is registered only when its smoke test passes, a pair that disappears between two revisions is a component that stopped differentiating.
