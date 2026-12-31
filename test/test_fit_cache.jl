@@ -412,3 +412,64 @@ end
     @test any(s -> s.id == "local", lazy)
     @test default_zone_fitter() === BVDOutbreakSize.fit_zone
 end
+
+@testitem "a zone fit is keyed on the parent fit it was made from" tags = [
+    :quality,
+] begin
+    include(joinpath(@__DIR__, "..", "docs", "fits", "registry.jl"))
+
+    save(dir, id, x) = fit_or_load(
+        fit_key(id; cache_dir = dir), () -> x; cache_dir = dir, refit = true
+    )
+    load(dir, id) = fit_or_load(
+        fit_key(id; cache_dir = dir), () -> error("fitted");
+        cache_dir = dir, strict = true
+    )
+    failure(f) =
+    try
+        f()
+        ""
+    catch err
+        err.msg
+    end
+
+    for (id, parent) in FIT_PARENTS
+        dir, copy = mktempdir(), mktempdir()
+        key() = fit_key(id; cache_dir = dir)
+        label() = last(split(key(), "__"))
+        @test endswith(key(), "__$parent-absent")
+        ## The two parents hold as many draws as each other, so no length
+        ## tells them apart.
+        old, new = (; chn = [1.0, 2.0, 3.0]), (; chn = [1.0, 2.0, 4.0])
+        save(dir, parent, old)
+        parent_key, old_key, old_label = fit_key(parent), key(), label()
+        save(dir, id, "zone fit")
+        @test load(dir, id) == "zone fit"
+        ## The same parent file elsewhere gives the same key.
+        cp(
+            joinpath(dir, parent_key * ".jls"),
+            joinpath(copy, parent_key * ".jls")
+        )
+        @test fit_key(id; cache_dir = copy) == old_key
+
+        ## A refitted parent keeps its own key and moves the zone fit's.
+        save(dir, parent, new)
+        @test fit_key(parent) == parent_key
+        @test key() != old_key
+        msg = failure(() -> load(dir, id))
+        @test occursin("MISMATCH", msg)
+        @test occursin(old_label, msg)
+        @test occursin(label(), msg)
+
+        ## With no fit from any parent it is a plain miss.
+        rm(joinpath(dir, old_key * ".jls"))
+        @test occursin("MISS for key", failure(() -> load(dir, id)))
+    end
+
+    ## Every fit that loads another is in `FIT_PARENTS`, and no other fit's
+    ## key names a parent.
+    specs = build_fit_specs(load_observations(); run_sensitivity = true)
+    dependent = dependent_fit_specs(specs)
+    @test Dict(s.id => only(fit_needs(s)) for s in dependent) == FIT_PARENTS
+    @test all(s -> count("__", fit_key(s.id)) == 1, base_fit_specs(specs))
+end

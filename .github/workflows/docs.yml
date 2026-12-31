@@ -198,6 +198,26 @@ jobs:
           # it once rather than per-id: per-id copies otherwise overflow the
           # 10 GB repo cache budget and evict the content-addressed fit chains.
           include-matrix: false
+      # A dependent fit melds from a parent chain, so the parent's artifact
+      # goes into the cache directory the fit loads from. Its digest is part
+      # of the key below, so a zone fit is reused only with the joint fit it
+      # was made from. `fit_key` in `registry.jl` takes the same digest.
+      # `matrix.parents` is set only in the `fit_zone` matrix; the base fit
+      # groups have no parents and skip this.
+      - name: Collect the parent fits
+        if: ${{ matrix.parents != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ matrix.parents }}
+          path: logs/fit_cache
+          merge-multiple: true
+      - name: Take the parent fits' digest
+        id: parents
+        if: ${{ matrix.parents != '' }}
+        run: |
+          set -euo pipefail
+          DIGEST=$(sha256sum logs/fit_cache/*.jls | cut -c1-16 | paste -sd-)
+          echo "digest=-$DIGEST" >> "$GITHUB_OUTPUT"
       # Content-addressed cache of the fit: reused whenever the fit-relevant
       # source and data are unchanged, so a re-run refits nothing. The hash is
       # the one `list` took from `fit_content_hash`, so this key and the
@@ -208,12 +228,18 @@ jobs:
       # the fit ends. A fit that finishes near the job's time limit is then
       # kept even if the job is cancelled while uploading it, and the re-run
       # loads it rather than refitting.
+      #
+      # The path here, in the save and in the upload holds this fit alone. A
+      # zone fit that carried its parent's chain could put an old one over
+      # the current one where a render job collects both.
       - name: Restore fit cache
         id: cache
         uses: actions/cache/restore@v6
         with:
-          path: logs/fit_cache
-          key: fit-${{ matrix.id }}-${{ needs.list.outputs.fit_hash }}
+          path: logs/fit_cache/${{ matrix.id }}__*
+          key: >-
+            fit-${{ matrix.id }}-${{ needs.list.outputs.fit_hash }}${{
+            steps.parents.outputs.digest }}
       # Restore the resolved manifest from `list` (after the depot cache step,
       # so this job's cache key still matches) so instantiate installs those
       # exact versions instead of re-resolving and recompiling.
@@ -227,19 +253,6 @@ jobs:
         uses: ./.github/actions/bvd-pkgimage
         with:
           mode: restore
-      # A dependent fit melds from a cached parent chain, so the parent's
-      # artifact goes into the same cache directory the fit loads from.
-      # `matrix.parents` is set only in the `fit_zone` matrix; the base fit
-      # groups have no parents and skip this.
-      - name: Collect the parent fits
-        if: >-
-          ${{ matrix.parents != '' &&
-          steps.cache.outputs.cache-hit != 'true' }}
-        uses: actions/download-artifact@v8
-        with:
-          pattern: ${{ matrix.parents }}
-          path: logs/fit_cache
-          merge-multiple: true
       # The fleet is mixed and the joint fit's wall clock varies by half
       # again between runs of the same commit, so the summary names the CPU
       # a refit ran on. Read it next to the fit's timing when a job runs long.
@@ -295,7 +308,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: logs/fit_cache
+          path: logs/fit_cache/${{ matrix.id }}__*
           key: ${{ steps.cache.outputs.cache-primary-key }}
       # `one.jl` writes the fit's diagnostics to the job summary itself. A
       # cache hit skips it, so say so rather than leaving the job blank.
@@ -307,7 +320,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: fit-${{ matrix.id }}
-          path: logs/fit_cache/*.jls
+          path: logs/fit_cache/${{ matrix.id }}__*.jls
           if-no-files-found: error
           retention-days: 3
       # The diagnostics bundle and, for a chain the zone stage reads, its
