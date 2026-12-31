@@ -16,7 +16,7 @@ BVDOutbreakSize = {path = ".."}
 [compat]
 ADTypes = "1.22"
 BenchmarkTools = "1"
-Distributions = "0.25.129"
+Distributions = "0.25.130"
 Enzyme = "0.13"
 LogDensityProblems = "2.2"
 Mooncake = "0.5.60"

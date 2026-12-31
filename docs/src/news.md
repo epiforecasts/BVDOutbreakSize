@@ -40,6 +40,7 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
   The delay discretisation takes its daily masses from ComposableRecurrences.
   The zone model reads its imports from the recurrence, and `zone_mixed_outputs` is removed.
 - The random walk on log Rt is ComposableTimeSeries' `RandomWalk`, and `RandomWalkVector` is removed.
+- The lower compat bounds of Distributions and SpecialFunctions rise to 0.25.130 and 2.5, which EpiAwareADTools needs.
 - Turing is limited to 0.46 for the refit that follows this change, so that the sampler stays the same.
   The limit is temporary.
 - The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).
