@@ -18,15 +18,14 @@
             )
         )
         ## One wall-clock bound per part of the script. Enzyme can run its
-        ## type analysis for hours on a model rather than fail on it, which
-        ## on Julia 1.13.1 it does on the full joint. A part past its bound
+        ## type analysis for hours on a model rather than fail on it. A part
+        ## past its bound
         ## is killed and counts as the script failing to run, and the other
         ## part still reports. The joint has its own run so that its
         ## compile cannot take the per-component results with it.
         ##
         ## Measured on a 4-core machine: the components take about 18 min
-        ## on Julia 1.13.1, and the joint throws after 15 min on 1.13.0.
-        ## Each bound is several times that.
+        ## and the joint throws after 10. Each bound is several times that.
         components_min = 60
         joint_min = 40
         function run_part(part, limit_min)

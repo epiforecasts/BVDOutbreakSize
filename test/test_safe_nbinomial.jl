@@ -1,7 +1,7 @@
 ## Tests for `safe_nbinomial`, the guarded NegativeBinomial used by the
-## surveillance likelihoods (`src/models/observations.jl`). A fit can drive
-## the dispersion `k` to zero (or a non-finite value); the distribution must
-## stay valid rather than throwing `DomainError: r > 0` and aborting the fit.
+## surveillance streams' draws, and `SafeNegBinomial`, their density. A bad
+## dispersion or mean must not throw: a draw is still made, and the density is
+## `NaN`.
 
 @testitem "safe_nbinomial: zero/negative/non-finite dispersion is valid" begin
     using BVDOutbreakSize: safe_nbinomial
@@ -34,6 +34,31 @@ end
 
     d = safe_nbinomial(3.0, 0.0)
     @test 0 < succprob(d) < 1
+end
+
+@testitem "negative binomial logpdf holds at a floored mean" begin
+    using BVDOutbreakSize: SafeNegBinomial, NegBinomialVector
+    using Distributions: NegativeBinomial, logpdf
+    using SpecialFunctions: loggamma
+
+    ## The log density from its formula, in extended precision.
+    function exact(k, m, x)
+        k, m = big(k), big(m)
+        return loggamma(k + x) - loggamma(k) - loggamma(big(x) + 1) +
+            k * log(k / (k + m)) + x * log(m / (k + m))
+    end
+    for k in (0.2, 0.6, 1.1, 2.17, 8.3), x in (0, 3, 100)
+        @test logpdf(SafeNegBinomial(k, 0.0), x) ≈ exact(k, eps(), x)
+    end
+    @test logpdf(NegBinomialVector(0.6, [0.0, 4.0]), [100, 7]) ≈
+        exact(0.6, eps(), 100) + exact(0.6, 4.0, 7)
+    ## Away from the floor it is the `NegativeBinomial` density.
+    for k in (0.3, 6.5, 400.0), m in (0.2, 12.0, 900.0), x in (0, 5, 800)
+        @test logpdf(SafeNegBinomial(k, m), x) ≈
+            logpdf(NegativeBinomial(k, k / (k + m)), x)
+    end
+    @test logpdf(SafeNegBinomial(2.0, 3.0), -1) == -Inf
+    @test logpdf(SafeNegBinomial(2.0, 3.0), 1.5) == -Inf
 end
 
 @testitem "summed NegativeBinomial likelihoods match one term per count" begin
@@ -113,4 +138,83 @@ end
     @test logpdf(
         censored(NegBinomialVector(8.3, [30.0]); upper = [40.0]), [41]
     ) == -Inf
+end
+
+@testitem "a mean or dispersion out of range gives a NaN density" begin
+    using BVDOutbreakSize: safe_rate, SafePoisson, SafeNegBinomial,
+        NegBinomialVector, lognormal_meansd, discretise_censored
+    using Distributions: logpdf, censored, NegativeBinomial
+
+    ## Only a zero is floored.
+    @test safe_rate(0.0) == safe_rate(1.0e-20) == eps()
+    @test safe_rate(3.5) == 3.5
+    @test safe_rate(0.0f0) === eps(Float32)
+    for μ in (-1.0, -1.0e-12, NaN, Inf, -Inf)
+        @test isnan(safe_rate(μ))
+        for x in (0, 3)
+            @test isnan(logpdf(SafePoisson(safe_rate(μ)), x))
+            @test isnan(logpdf(SafeNegBinomial(5.0, μ), x))
+            counts = NegBinomialVector(5.0, [10.0, μ])
+            @test isnan(logpdf(counts, [8, x]))
+            ## At and below the ceiling of a censored count.
+            for upper in (3.0, 100.0)
+                bounded = censored(counts; upper = [100.0, upper])
+                @test isnan(logpdf(bounded, [8, x]))
+            end
+        end
+    end
+    ## A dispersion does the same.
+    for k in (-1.0, NaN, Inf, -Inf), x in (0, 3)
+        counts = NegBinomialVector(k, [10.0, 4.0])
+        @test isnan(logpdf(SafeNegBinomial(k, 4.0), x))
+        @test isnan(logpdf(counts, [8, x]))
+        ## With both counts at their ceilings, and with neither.
+        for upper in ([8.0, x], [100.0, 100.0])
+            @test isnan(logpdf(censored(counts; upper), [8, x]))
+        end
+    end
+    @test isfinite(logpdf(SafeNegBinomial(0.0, 4.0), 3))
+    @test isfinite(logpdf(SafePoisson(safe_rate(0.0)), 3))
+    @test isfinite(logpdf(SafeNegBinomial(5.0, 0.0), 3))
+    ## A delay built on one has `NaN` weights rather than throwing.
+    @test all(isnan, discretise_censored(lognormal_meansd(NaN, 1.0), 10))
+end
+
+@testitem "the sampler rejects a proposal with a NaN density" begin
+    using BVDOutbreakSize: NegBinomialVector, SafePoisson, safe_rate,
+        BetaBinomialVector, StudentTVector, discretise_censored,
+        lognormal_meansd, default_adtype
+    using Distributions: Normal, logpdf
+    using Random: Xoshiro
+    using Turing: @model, @addlogprob!, NUTS, sample
+    import FlexiChains
+
+    ## `z` is infinite over the upper third of the prior, so the sampler meets
+    ## it often. No draw may come from there.
+    @model function overflowing(loglik)
+        θ ~ Normal(0, 1)
+        @addlogprob! loglik(θ > 0.5 ? oftype(θ, Inf) : zero(θ))
+    end
+    counts(z) = logpdf(NegBinomialVector(5.0, [3 + z, 4 + z]), [4, 3]) +
+        logpdf(SafePoisson(safe_rate(2 + z)), 2)
+    dispersions(z) = logpdf(NegBinomialVector(5 + z, [3.0, 4.0]), [4, 3])
+    shares(z) =
+        logpdf(BetaBinomialVector([9, 9], [0.3 + z, 0.4], 0.05), [3, 4])
+    scales(z) = logpdf(StudentTVector([1.0, 2.0], [1 + z, 1 + z], 4.0), [2, 2])
+    delays(z) = log(discretise_censored(lognormal_meansd(5 + z, 2.0), 10)[4])
+    cases = (counts, dispersions, shares, scales, delays)
+    @testset "$loglik" for loglik in cases
+        chain = sample(
+            Xoshiro(1), overflowing(loglik),
+            NUTS(200, 0.8; adtype = default_adtype()), 300; progress = false
+        )
+        θ = vec(collect(chain[:θ]))
+        ## The sampler records each proposal it met there as a numerical
+        ## error.
+        @test any(chain[FlexiChains.Extra(:numerical_error)])
+        @test length(θ) == 300
+        @test all(<=(0.5), θ)
+        ## The rest of the prior is still explored.
+        @test minimum(θ) < -1
+    end
 end

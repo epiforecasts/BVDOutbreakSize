@@ -444,34 +444,6 @@ function onsets_over_time(chn; n::Integer, seeding::Date)
     return DataFrame([_row(d) for d in 1:n])
 end
 
-"""
-For each published `C_T` scenario, the narrowest joint posterior
-credible interval (30, 60 or 90%) that contains it, or "outside
-90%".
-"""
-function comparison_table(
-        C_draws::AbstractVector;
-        scenarios = REPORT_SCENARIOS
-    )
-    s = posterior_summary(C_draws)
-    rows = map(scenarios) do (label, val)
-        crI = if s.lo30 <= val <= s.hi30
-            "30%"
-        elseif s.lo60 <= val <= s.hi60
-            "60%"
-        elseif s.lo90 <= val <= s.hi90
-            "90%"
-        else
-            "outside 90%"
-        end
-        (
-            scenario = label, reported_cases = val,
-            narrowest_interval = crI,
-        )
-    end
-    return _prettify(DataFrame(rows))
-end
-
 ## --- Posterior-predictive calibration -----------------------------------
 
 """
@@ -1375,27 +1347,6 @@ function _province_projection_draws(fc, np::Integer, patch_labels)
         push!(out, (label, patch_labels[p], float.(fc[rows, col])))
     end
     return out
-end
-
-"""
-    province_share_draws(fc, col; n_patches) -> Vector{Vector{Float64}}
-
-Each province's share of the provinces' combined projection of `col`, draw
-by draw, from a [`forecast_provinces`](@ref) frame. Returns one vector of
-share draws per patch. A draw in which no province projects anything has no
-share and is left out.
-"""
-function province_share_draws(
-        fc, col::Symbol; n_patches::Integer = length(PROVINCE_NAMES)
-    )
-    draws = sort(unique(fc.draw))
-    at = Dict(
-        (p, d) => float(v) for (p, d, v) in zip(fc.patch, fc.draw, fc[!, col])
-    )
-    vals = [[at[(p, d)] for d in draws] for p in 1:n_patches]
-    total = reduce(.+, vals)
-    keep = total .> 0
-    return [v[keep] ./ total[keep] for v in vals]
 end
 
 """

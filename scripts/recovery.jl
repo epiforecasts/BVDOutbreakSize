@@ -89,7 +89,8 @@ end
 
 t0 = time()
 sim = simulate_recovery(
-    generator, observed; seed, horizon, accept = plausible
+    generator, observed; seed, horizon, accept = plausible,
+    logweight = recovery_logweight
 )
 model = generator_joint(obs; breakpoint, simulated = recovery_data(sim))
 density = recovery_density_check(generator, model, sim.truth)

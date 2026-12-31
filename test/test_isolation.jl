@@ -23,7 +23,7 @@
     @test censoring_cap([9], [260], low_cap) == [260.0]
 
     ## No recorded capacity gives a large finite no-op bound (not Inf, which
-    ## safe_rate would map to eps), so the censoring is inactive.
+    ## safe_rate would turn into NaN), so the censoring is inactive.
     nocap = censoring_cap([9], [260], (; days = Int[], counts = Int[]))
     @test only(nocap) > 1.0e5
 
@@ -447,6 +447,37 @@ end
     @test any(O_susp[i] < st.demand[i] - 1.0e-9 for i in 1:n)
 end
 
+@testitem "treatment flows: a large confirmation modifier stays valid" begin
+    using BVDOutbreakSize: treatment_flow_model
+    using Distributions: Normal
+    using Turing: returned
+    using Random: MersenneTwister
+    ## The modifier scales the cumulative confirmation hazard, so no value
+    ## of it takes the daily chance past one.
+    n = 40
+    t = 1:n
+    bvd_reports_daily = @. 20.0 * exp(-((t - 18.0)^2) / (2 * 6.0^2))
+    bg_daily = @. 12.0 * exp(-((t - 18.0)^2) / (2 * 6.0^2))
+    isolation_history = (;
+        days = collect(10:2:38),
+        counts = fill(50, length(10:2:38)),
+    )
+    confirmed = map((0.0, 1.0, 3.0)) do γ
+        model = treatment_flow_model(
+            isolation_history, bvd_reports_daily, bg_daily,
+            0.6, 0.4; conf_hazard_daily = fill(0.3, n),
+            incare_confirm_log_prior = Normal(γ, 1.0e-6)
+        )
+        st = returned(model, rand(MersenneTwister(1), model))
+        @test all(isfinite, st.confirmed_incare)
+        @test all(st.confirmed_incare .<= st.demand .+ 1.0e-9)
+        sum(st.confirmed_incare)
+    end
+    ## A larger modifier confirms more of the patients in care.
+    @test issorted(confirmed)
+    @test first(confirmed) < last(confirmed)
+end
+
 @testitem "treatment flows: scored with the flow dispersion" begin
     using BVDOutbreakSize: treatment_flow_model
     using Turing: loglikelihood, @varname
@@ -764,6 +795,35 @@ end
         vi_s = DynamicPPL.VarInfo(model)
         @test isfinite(logdensity(ldf, collect(vi_s[:])))
     end
+end
+
+@testitem "occupancy split: a NaN confirmation hazard gives a NaN density" begin
+    using BVDOutbreakSize: treatment_flow_model
+    using Turing: DynamicPPL
+    using LogDensityProblems: logdensity
+    using Random: Xoshiro
+
+    ## Simulated occupancy holds only the days without a printed split. The
+    ## split days have to stay out of the total when the hazard is `NaN` too,
+    ## or the days and the counts no longer match and the density throws.
+    n = 40
+    days, split_days = collect(26:40), collect(31:35)
+    counts = collect(120:3:162)
+    history(d, c) = (; days = d, counts = c)
+    model(hazard) = treatment_flow_model(
+        history(days, counts), fill(20.0, n), fill(30.0, n), 0.7, 0.3;
+        conf_hazard_daily = fill(hazard, n),
+        confirmed_incare_history = history(split_days, fill(60, 5)),
+        suspect_incare_history = history(split_days, fill(70, 5)),
+        simulated = (; isolation = counts[[!(d in split_days) for d in days]])
+    )
+    vi = DynamicPPL.VarInfo(Xoshiro(1), model(0.1))
+    x = collect(vi[:])
+    density(m) = logdensity(
+        DynamicPPL.LogDensityFunction(m, DynamicPPL.getlogjoint, vi), x
+    )
+    @test isfinite(density(model(0.1)))
+    @test isnan(density(model(NaN)))
 end
 
 @testitem "cumulative_occupancy_offset: accumulates from the break day" begin

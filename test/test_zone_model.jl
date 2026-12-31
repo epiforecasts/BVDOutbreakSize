@@ -100,25 +100,10 @@
     end
 end
 
-@testitem "dirichlet_multinomial_logpdf: matches Distributions" begin
-    using BVDOutbreakSize: dirichlet_multinomial_logpdf
-    using Distributions: DirichletMultinomial, logpdf
-
-    y = [7, 0, 3, 12]
-    α = [2.0, 0.5, 1.5, 6.0]
-    @test dirichlet_multinomial_logpdf(y, α) ≈
-        logpdf(DirichletMultinomial(sum(y), α), y)
-    ## A single-category split is certain.
-    @test dirichlet_multinomial_logpdf([5], [3.0]) ≈ 0 atol = 1.0e-12
-    ## Zero trials contribute nothing.
-    @test dirichlet_multinomial_logpdf([0, 0], [1.0, 2.0]) ≈ 0 atol = 1.0e-12
-end
-
 @testitem "zone composition: one sum of Dirichlet-multinomials" setup = [
     ZoneSynthetic,
 ] begin
-    using BVDOutbreakSize: zone_composition_logpdf,
-        dirichlet_multinomial_logpdf, _zone_kappa
+    using BVDOutbreakSize: zone_composition_logpdf, _zone_kappa
     using Distributions: DirichletMultinomial, logpdf
 
     syn = zone_synthetic()
@@ -965,7 +950,8 @@ end
             [m; syn.delay_params[2:end]]
         ).g for m in gi_means
     ]
-    @test vd.g ≈ mean(per_draw) rtol = 1.0e-12
+    ## The daily masses of a Gamma are accurate to about 1e-9.
+    @test vd.g ≈ mean(per_draw) rtol = 1.0e-9
     @test vd.delay_log_draws[:, 1] ≈ log.(gi_means)
     @test vd.delay_log_draws[1, 2:end] ≈ log.(syn.delay_params[2:end])
     @test size(vd.delay_log_draws) == (4, 12)

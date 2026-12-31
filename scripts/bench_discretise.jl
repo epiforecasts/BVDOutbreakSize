@@ -16,14 +16,16 @@
 
 using BVDOutbreakSize: discretise_censored, lognormal_meansd
 using CensoredDistributions: double_interval_censored
-using Distributions: Gamma, cdf, pdf
+using Distributions: Gamma, Uniform, pdf
 using Mooncake: Mooncake
 using Statistics: median
 using Printf: @printf
 
 ## Reference: a `pdf` per lag, overlapping boundary CDFs.
 function pmf_pdf_loop(dist, nmax::Integer)
-    dic = double_interval_censored(dist; interval = 1.0, upper = float(nmax))
+    dic = double_interval_censored(
+        dist, Uniform(0.0, 1.0); interval = 1.0, upper = float(nmax)
+    )
     raw = [pdf(dic, float(d)) for d in 0:nmax]
     return raw ./ sum(raw)
 end

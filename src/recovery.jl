@@ -372,9 +372,29 @@ end
 """
 $(TYPEDSIGNATURES)
 
+Log probability with which a prior draw `truth` of the headline joint is
+kept as a simulated outbreak. [`bvd_joint`](@ref) ties the onset-to-sample
+delay to its published mean and median
+([`onset_to_sample_logweight`](@ref)). That term is part of the fitted
+model's prior, and a prior draw does not see it.
+"""
+function recovery_logweight(truth; onset_to_sample = nejm_onset_to_sample())
+    return onset_to_sample_logweight(
+        only(_draws(truth, :onset_to_sample_mean)),
+        only(_draws(truth, :onset_to_sample_sd)), onset_to_sample
+    )
+end
+
+"""
+$(TYPEDSIGNATURES)
+
 One simulated dataset from `generator` (see [`generator_joint`](@ref)): a
 single prior draw of the model run `horizon` days past its cut-off, with a
-fixed `seed`, redrawn up to `attempts` times until `accept(truth)` holds.
+fixed `seed`, redrawn up to `attempts` times until `accept(truth)` holds
+and the draw is kept with probability `exp(logweight(truth))`. The second
+check is for a term the fitted model adds to its prior and the generator
+does not draw from, such as [`recovery_logweight`](@ref), and is at most
+zero.
 One draw carries the parameters, every deterministic, the in-window
 observations and the future counts, all from one latent path.
 
@@ -386,13 +406,14 @@ which [`recovery_data`](@ref) arranges for [`generator_joint`](@ref).
 function simulate_recovery(
         generator::Model, observed::AbstractVector;
         seed::Integer, horizon::Integer = 14, accept = _ -> true,
-        attempts::Integer = 50
+        logweight = _ -> 0.0, attempts::Integer = 1000
     )
     rng = MersenneTwister(seed)
     extended = with_horizon(generator, horizon)
     for _ in 1:attempts
         truth = sample(rng, extended, Prior(), 1; progress = false)
         accept(truth) || continue
+        log(rand(rng)) < logweight(truth) || continue
         data = Dict(vn => _draw_value(truth, vn) for vn in observed)
         return (; truth, data)
     end

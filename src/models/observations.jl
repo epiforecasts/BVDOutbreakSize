@@ -287,7 +287,7 @@ cap fixed the censored likelihood is smooth in the sampled demand. A
 `capacity_history` with no counts (empty, or days-only as the predictive
 generator supplies) returns a large finite cap far above any bed count, so
 the censoring is a no-op (a literal `Inf` cannot be used because
-[`safe_rate`](@ref) maps non-finite values to `eps`). A `missing`
+[`safe_rate`](@ref) turns non-finite values into `NaN`). A `missing`
 `iso_obs` skips the occupancy floor.
 
 The latent bed demand is left uncensored, so demand above capacity is
@@ -299,7 +299,7 @@ function censoring_cap(iso_days, iso_obs, capacity_history)
     cdays = Int.(capacity_history.days)
     ccounts = Float64.(capacity_history.counts)
     ## Large finite no-op cap (bed counts are in the hundreds), used when there
-    ## is no recorded capacity. Not `Inf`: `safe_rate` maps non-finite to eps.
+    ## is no recorded capacity. Not `Inf`, which `safe_rate` turns into `NaN`.
     nocap = 1.0e6
     ## Guard on the counts, not the days: the predictive generator passes the
     ## capacity history days-only, and the nearest-day lookup below would
@@ -430,6 +430,12 @@ function confirmed_break_offset(late_days, break_days, b)
     end
     return Δ
 end
+
+## Expected counts after a fitted break step, which can be larger than the
+## count it corrects. The floor is zero, and [`safe_rate`](@ref) in the count
+## densities raises a zero to a tiny mean. So a draw with such a step is
+## penalised, not rejected as one with a negative mean is.
+_floor_stepped(means) = max.(means, zero.(means))
 
 """
 DRC suspected-deaths likelihood, per-vintage time series. Convolves the
@@ -960,38 +966,26 @@ function confirmed_positivity_windows(
     )
 end
 
-## Per-window tested-positive probability `p_pos` under the `:composition`
-## link. A top-level function with an explicit indexed loop, so its working
-## variables are parameters rather than closure captures: a conditionally
-## scoped capture inside the `@model` is boxed in a `Base.RefValue`, which
-## Enzyme's reverse mode cannot differentiate through, and a `map(...) do i`
-## leaves an anonymous-closure shadow Enzyme cannot construct.
+## Tested-positive probability of each window. The tested share of BVD is the
+## pool's cases against its background, the cases weighted by the severity
+## enrichment `exp(δ)`, which is a shift `δ` in the log-odds of the share.
+## Written as a ratio of two non-negative volumes it lies in [0, 1] with no
+## limit applied, and the positivity then lies between the assay's
+## false-positive rate and its sensitivity. `1e-8` specimens of background
+## give an empty window a share of zero.
 function composition_positivity(
-        window_days, bvd_window, pool_window,
-        c_window, δ0, dscale, s_test, spec, lo, hi
+        bvd_window, pool_window, c_window, δ0, dscale, s_test, spec
     )
     Tt = eltype(bvd_window)
     s_t = convert(Tt, s_test)
-    sp_t = convert(Tt, spec)
-    nw = length(window_days)
-    p_pos = Vector{Tt}(undef, nw)
-    @inbounds for i in 1:nw
-        ## Pool composition φ = (p_drc·BVD) / pool over the window, with
-        ## pool = p_drc·BVD + λ_bg, guarded against a zero/negative
-        ## denominator.
-        ratio = bvd_window[i] / (pool_window[i] + lo)
-        φ = clamp(isfinite(ratio) ? ratio : convert(Tt, 0.5), lo, hi)
-        δ_i = convert(Tt, δ0) * exp(-c_window[i] / dscale)
-        ## Severity-enriched tested BVD share, then the assay
-        ## sensitivity/specificity transform to the tested-positive
-        ## probability so the false-positive term identifies `λ_bg`.
-        q = logistic(logit(φ) + δ_i)
-        qf = isfinite(q) ? q : φ
-        qe = clamp(qf, lo, hi)
-        p = s_t * qe + (one(Tt) - sp_t) * (one(Tt) - qe)
-        ## Fall back to the composition on a non-finite value, so the
-        ## confirmed BetaBinomial always sees a valid probability.
-        p_pos[i] = clamp(isfinite(p) ? p : φ, lo, hi)
+    fp = one(Tt) - convert(Tt, spec)
+    p_pos = similar(bvd_window)
+    @inbounds for i in eachindex(p_pos)
+        δ = convert(Tt, δ0) * exp(-c_window[i] / dscale)
+        background = pool_window[i] - bvd_window[i] + convert(Tt, 1.0e-8)
+        cases = exp(δ) * bvd_window[i]
+        q = cases / (cases + background)
+        p_pos[i] = s_t * q + fp * (one(Tt) - q)
     end
     return p_pos
 end
@@ -1215,14 +1209,11 @@ quantities.
     ## Testing clock: cumulative modelled analysed volume at each window.
     vol_window = bin_increments(analysed_daily, window_days)
     c_window = cumsum(vol_window)
-    lo = convert(Tt, 1.0e-8)
-    hi = one(Tt) - lo
     ## Floor the decay scale so a near-zero `decay_scale` draw cannot make
     ## the clock ratio `0/0` and break the downstream Binomial.
     dscale = max(convert(Tt, decay_scale), one(Tt))
     p_pos = composition_positivity(
-        window_days, bvd_window, pool_window,
-        c_window, δ0, dscale, s_test, spec, lo, hi
+        bvd_window, pool_window, c_window, δ0, dscale, s_test, spec
     )
 
     ## Early windows: confirmed increment ~ NegBinomial(positivity ×
@@ -1232,11 +1223,8 @@ quantities.
     ## the data start rather than rolling the (now-gated) pre-testing volume.
     ## Mirrors the late-window pinning at `late_start`.
     early_p = p_pos[1:n_early]
-    ## Bound unconditionally to one array allocation site rather than a
-    ## two-branch ternary, whose pointer-PHI Enzyme's `nodecayed_phis!` LLVM
-    ## pass cannot trace. With no early window days the edge is the singleton
-    ## `[start]`, so `bin_increments(...)[2:end]` is empty, the same value a
-    ## `similar(analysed_daily, 0)` branch would give.
+    ## With no early window days the edge is `[start]` alone, so the volume
+    ## is empty.
     early_edges = n_early > 0 ?
         vcat(windows.early_start, windows.early_days) :
         [windows.early_start]
@@ -1270,7 +1258,6 @@ quantities.
     ## starts the accumulation at the last laboratory day, avoiding
     ## double-counting the observed-window volume.
     late_p = p_pos[(n_early + n_obs + 1):nv]
-    ## Unconditional single-allocation binding, as for `early_volume` above.
     late_edges = n_late > 0 ? vcat(windows.late_start, windows.late_days) :
         [windows.late_start]
     late_volume = bin_increments(analysed_daily, late_edges)[2:end]
@@ -1303,7 +1290,7 @@ quantities.
         windows.late_days,
         conf_brk_days, cb
     )
-    late_mean = late_p .* late_volume .+ late_break_offset
+    late_mean = _floor_stepped(late_p .* late_volume .+ late_break_offset)
     ## Observed late increments: anchored days (24h denominator) carry the
     ## confirmed increment clamped into the Binomial support, unanchored days
     ## the increment itself.
@@ -1327,10 +1314,7 @@ quantities.
     )
 
     ## Plain `=`, not `:=`: these are surfaced through the returned NamedTuple
-    ## and re-tracked at the joint level (`joint.jl`), so `:=` here would be
-    ## redundant. It would also build a DynamicPPL tracking closure capturing
-    ## the branch-assigned (so boxed) `p_pos`, whose pointer-PHI Enzyme's
-    ## `nodecayed_phis!` pass cannot differentiate through.
+    ## and re-tracked at the joint level (`joint.jl`).
     expected_analysed = safe_rate(sum(upto(analysed_daily, nc)))
     ## Expected confirmed at the cut-off and the overall positivity, over the
     ## modelled early volume, the observed cumulative analysed windows and the
@@ -1342,9 +1326,7 @@ quantities.
     z = zero(τ_test)
     amask = windows.late_analysed .> 0
     late_den_a = float.(windows.late_analysed)
-    ## Unconditional broadcasts, as for `early_volume` above: with
-    ## `n_late = 0` every operand is empty, so the `ifelse.` result is empty
-    ## too, without a two-allocation pointer-PHI.
+    ## With `n_late = 0` every operand is empty, so the results are too.
     late_den = ifelse.(amask, late_den_a, late_volume)
     late_expected = ifelse.(amask, late_p .* late_den_a, late_mean)
     denom = sum(early_volume; init = z) + float(sum(windows.obs_analysed)) +
@@ -1683,13 +1665,9 @@ positivity and the expected confirmed-death count.
 
     ## Death-pool BVD composition per day, q = bvd / (bvd + bg), and the assay
     ## tested-positive probability p = s_test·q + (1 − spec)(1 − q).
+    ## `lo` makes the share one on a day with no suspected deaths.
     lo = eps(typeof(s_test))
-    hi = one(s_test) - lo
-    q_death_daily = map(eachindex(susp_death)) do t
-        den = susp_death[t]
-        ratio = den > lo ? bvd_death[t] / den : one(s_test)
-        clamp(isfinite(ratio) ? ratio : one(s_test), lo, hi)
-    end
+    q_death_daily = (bvd_death .+ lo) ./ (susp_death .+ lo)
     p_pos_daily = s_test .* q_death_daily .+
         (one(s_test) - spec) .*
         (one(s_test) .- q_death_daily)
@@ -1747,8 +1725,9 @@ positivity and the expected confirmed-death count.
         )
         cdb = cd_brk_centre .+ confirmed_break_sd .* cdeath_step
     end
-    modelled_inc = modelled_inc .+
-        confirmed_break_offset(vobs.days, cd_brk_days, cdb)
+    modelled_inc = _floor_stepped(
+        modelled_inc .+ confirmed_break_offset(vobs.days, cd_brk_days, cdb)
+    )
     ## The cut-off scalar is the generator gate, as in `confirmed_cases_model`.
     ## Nulling it leaves `predict` to resample the increments while the dated
     ## history still supplies the vintage grid and the break-step centres, so
@@ -2196,10 +2175,10 @@ function treatment_flow_defaults()
         cfr_modifier_prior = Normal(0.0, 0.5),
         ## Small abscond / loss-to-follow-up fraction of occupancy per day.
         abscond_prior = truncated(Normal(0.01, 0.01); lower = 0),
-        ## In-care confirmation-rate modifier prior (log scale): γ_conf
-        ## scales the borrowed community hazard to the effective in-care
-        ## rate ρ = exp(γ_conf). Centred on zero (ρ = 1) so the census sets
-        ## the split.
+        ## In-care confirmation modifier prior (log scale). ρ = exp(γ_conf)
+        ## multiplies the cumulative hazard of the borrowed community rate.
+        ## Centred on zero (ρ = 1, the community rate) so the census sets
+        ## the split, with 95% of the prior between 0.4 and 2.7.
         incare_confirm_log_prior = Normal(0.0, 0.5),
         ## Short suspected→admission delay (report → reaching a bed:
         ## triage, transport, bed-wait), distinct from the report→lab
@@ -2394,10 +2373,12 @@ adjusts the infection CFR to the admitted population by a sampled modifier
 
 A label overlay carves the occupied stock into confirmed and suspect
 sub-stocks without removing anyone from the total. Confirmation relabels
-an occupied true case at the daily hazard `ρ · τ_test · p_pos`, the
-community hazard borrowed from the lab pipeline
-([`confirmed_cases_model`](@ref)) scaled by a sampled in-care modifier
-`ρ = exp(γ_conf)` the confirmed/suspect census identifies. The suspect
+an occupied true case at the daily hazard `1 − (1 − τ_test · p_pos)^ρ`,
+the community hazard borrowed from the lab pipeline
+([`confirmed_cases_model`](@ref)) with its cumulative hazard scaled by a
+sampled in-care modifier `ρ = exp(γ_conf)` the confirmed/suspect census
+identifies. It stays below one, and is close to `ρ · τ_test · p_pos` when
+both are small. The suspect
 sub-stock is the remainder `O_susp(t) = D(t) − O_conf(t)`, so a case that
 dies before confirmation is a suspect death in the combined deaths flow.
 
@@ -2663,10 +2644,8 @@ in-care fraction and the daily series for forecasting and replication.
     ## The split census is identified only when the borrowed hazard is
     ## non-zero (a lab stream supplies it). With a structural zero the
     ## confirmed sub-stock is empty, so the split likelihood no-ops and
-    ## those days stay on the total.
-    split_active = any(
-        >(zero(eltype(borrowed_hazard))), upto(borrowed_hazard, nc)
-    )
+    ## those days stay on the total. A `NaN` hazard is not a structural zero.
+    split_active = any(!iszero, upto(borrowed_hazard, nc))
 
     ## In-care confirmation-rate modifier ρ = exp(γ_conf) on the borrowed
     ## hazard. Sampled only when the hazard is non-zero, so no unidentified
@@ -2677,7 +2656,9 @@ in-care fraction and the daily series for forecasting and replication.
         incare_confirm_log = zero(eltype(borrowed_hazard))
     end
     ρ_conf = exp(incare_confirm_log)
-    conf_hazard = ρ_conf .* borrowed_hazard
+    ## The modifier multiplies the cumulative hazard (a complementary log-log
+    ## link), so the daily chance stays below one.
+    conf_hazard = .-expm1.(ρ_conf .* log1p.(.-borrowed_hazard))
 
     ## Label-independent clinical discharge events. Deaths and recoveries
     ## split `A_bvd` by `CFR_iso`, and rule-outs discharge `A_bg`. Each
@@ -2751,7 +2732,8 @@ in-care fraction and the daily series for forecasting and replication.
             bg_adm_level_sd = bg_adm_state.level_sd
             bg_adm_walk_sd = bg_adm_state.walk_sd
         else
-            bg_adm_share = background_split
+            ## A row of daily shares too, so both branches give a matrix.
+            bg_adm_share = repeat(background_split, 1, n)
             bg_adm_level_sd = zero(eltype(C))
             bg_adm_walk_sd = zero(eltype(C))
         end
@@ -2784,7 +2766,7 @@ in-care fraction and the daily series for forecasting and replication.
         occ_offset
     )
     abscond_daily = census.abscond
-    occ_obs_total = census.total
+    occ_obs_total = _floor_stepped(census.total)
     conf_split = census.confirmed
     susp_split = census.suspect
 
@@ -3198,9 +3180,8 @@ truncation case, and is the building block both `G` and the delay-weighted
 returned value is constant for every `δ >= D-1`.
 
 Pure, top-level and allocation-free (a single indexed `@inbounds` loop, no
-closures), so it composes AD-transparently into the vectorised moment and
-total functions below, avoiding the Enzyme boxing a `map(...) do` or a
-closure over `logit_h0`/`γ` inside an `@model` body hits.
+closures), so it is cheap to differentiate inside the vectorised moment and
+total functions below.
 """
 function onset_report_cdf(
         δ::Integer, logit_h0::AbstractVector,
@@ -3728,27 +3709,18 @@ the delay-weighted anchor at onset date `grid_start + k - 1`
 asymptote needing `D` days of walk to become observable, so it is returned
 over the walk's full span with no restriction.
 
-The anchor is clamped into `(0, 1)` before the logit, the same guard
-`composition_positivity` applies to its own probability. Exactly `0` or `1`
-is not reachable through the confirmed pipeline, whose positivity is
-already clamped, but it is reachable if every hazard underflows so that
-[`onset_report_anchor`](@ref)'s weights sum to zero. `logit(0)` is `-Inf`,
-and while the forward value stays finite the gradient is `NaN`, which would
-poison the whole log-density rather than this stream's part of it. Pure,
-top-level, elementwise broadcast.
+Written on the odds scale, `α = a e / (a e + 1 − a)` with `a` the anchor and
+`e = exp(β + ω)`, so the value and its gradient are finite at an anchor of
+exactly `0` or `1`, where the logit is not. An anchor of zero is reachable
+if every hazard underflows, so that [`onset_report_anchor`](@ref)'s weights
+sum to zero. Pure, top-level, elementwise broadcast.
 """
 function onset_report_ascertainment(
         anchor_series::AbstractVector,
         β::Real, ω::AbstractVector
     )
-    T = promote_type(eltype(anchor_series), typeof(β), eltype(ω))
-    lo = convert(T, 1.0e-8)
-    hi = one(T) - lo
-    safe = clamp.(
-        ifelse.(isfinite.(anchor_series), anchor_series, lo),
-        lo, hi
-    )
-    return logistic.(logit.(safe) .+ β .+ ω)
+    odds = anchor_series .* exp.(β .+ ω)
+    return odds ./ (odds .+ 1 .- anchor_series)
 end
 
 """

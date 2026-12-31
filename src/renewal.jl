@@ -4,13 +4,16 @@
 # are applied by daily convolution.
 
 """
-NaN / Inf-safe positive rate. The renewal recursion can transiently
-overflow on extreme NUTS warmup proposals, giving a non-finite expected
-count. A plain `max(x, eps)` would propagate the NaN
-(`max(NaN, eps) = NaN`) and trip the Poisson / NegativeBinomial domain
-check.
+Expected count `x`, with a zero raised to machine epsilon so a count
+distribution about it stays proper. A value that is negative or not finite,
+as when the renewal overflows on an extreme warmup proposal, gives `NaN`.
+The log density is then `NaN` too and the sampler rejects the proposal.
 """
-@inline safe_rate(x) = _safe_rate_on(x) ? x : eps(typeof(x))
+@inline function safe_rate(x)
+    _safe_rate_on(x) && return x
+    e = eps(typeof(x))
+    return zero(x) <= x <= e ? e : oftype(e, NaN)
+end
 
 ## Whether `safe_rate` passes `x` through rather than flooring it, which is
 ## where its slope is one.
@@ -19,17 +22,17 @@ check.
 """
 LogNormal with the given `mean` and standard deviation `sd`, by moment
 matching `var = mean^2 (exp(σ^2) − 1)`. The inputs are passed through
-[`safe_rate`](@ref) first so a NaN-prone warmup proposal cannot push
-`σ = sqrt(log1p(·))` into NaN territory and trip the LogNormal domain
-check. Used by every delay submodel so a delay is parameterised by its
-mean and SD rather than the log-scale parameters.
+[`safe_rate`](@ref), and the arguments go unchecked so that a `NaN` one
+reaches the log density instead of throwing. Used by every delay submodel so
+a delay is parameterised by its mean and SD rather than the log-scale
+parameters.
 """
 function lognormal_meansd(mean, sd)
     m = safe_rate(mean)
     s = safe_rate(sd)
     σ2 = log1p((s / m)^2)
     μ = log(m) - σ2 / 2
-    return LogNormal(μ, sqrt(σ2))
+    return LogNormal(μ, sqrt(σ2); check_args = false)
 end
 
 """
@@ -39,54 +42,22 @@ event over a one-day window, then unit-interval censoring of the secondary
 event, truncated at `nmax`), as `CensoredDistributions.double_interval_censored`
 defines it. The truncation holds the CDF at one from `nmax` on, so the lag
 `nmax` entry is zero. For a Gamma, LogNormal or Weibull delay its Mooncake
-rule gives the delay-parameter adjoint in closed form. Extreme warmup
-proposals that drive the total to a non-finite or zero value fall back to a
-uniform PMF, so the downstream convolution stays finite (the proposal is
-still rejected through its low log-likelihood). Returns a vector whose
-element type follows the delay parameters.
+rule gives the delay-parameter adjoint in closed form. A delay with no mass
+before `nmax`, or parameters that are not finite, gives `NaN` weights, so the
+sampler rejects the proposal. Returns a vector whose element type follows the
+delay parameters.
 """
 function discretise_censored(dist, nmax::Integer)
-    return _pmf_from_cdfs(_primary_censored_cdfs(dist, nmax), dist, nmax)
+    ## `ConvolvedDistributions` throws on a `NaN` LogNormal parameter. Remove
+    ## this once its `_lognormal_expectation` uses `check_args = false`.
+    dist isa LogNormal && isnan(dist.σ) && return fill(dist.σ, nmax + 1)
+    raw = delay_masses(dist, nmax)
+    raw = vcat(raw, zero(eltype(raw)))
+    return raw ./ sum(raw)
 end
 
-## Delays with a closed-form primary-censored CDF under a uniform primary.
-const _AnalyticalDelay = Union{Gamma, LogNormal, Distributions.Weibull}
-
-## Primary-censored CDF `F₊(b)` at the boundaries `b = 1, …, nmax`, with a
-## `Uniform(0, 1)` primary event.
-##
-## For the analytical delays `F₊(b) = H(b) − H(b − 1)`, where
-## `H(t) = t·F(t) − M(t)` and `M` is the delay's partial first moment. The
-## analytical CDF under a `Uniform(0, t)` primary, evaluated at `t`, is
-## `H(t) / t`, so each `H` costs one delay-CDF endpoint and each boundary
-## reuses its neighbour's.
-function _primary_censored_cdfs(dist::_AnalyticalDelay, nmax::Integer)
-    solver = AnalyticalSolver()
-    pc = Vector{float(Distributions.partype(dist))}(undef, nmax)
-    H_prev = zero(eltype(pc))
-    for i in 1:nmax
-        t = float(i)
-        H = t * primarycensored_cdf(dist, Uniform(zero(t), t), t, solver)
-        pc[i] = H - H_prev
-        H_prev = H
-    end
-    return pc
-end
-
-function _primary_censored_cdfs(dist, nmax::Integer)
-    pc = primary_censored(dist, Uniform(0.0, 1.0))
-    return [cdf(pc, t) for t in 1.0:nmax]
-end
-
-## Lag masses from the boundary CDFs `F₊(1), …, F₊(nmax)`: lag `d < nmax`
-## has `F₊(d + 1) − F₊(d)` (with `F₊(0) = 0`) and lag `nmax` has zero, then
-## the masses are normalised by their sum, which is the truncation at `nmax`.
-function _pmf_from_cdfs(pc, dist, nmax::Integer)
-    raw = _lag_masses(pc, nmax)
-    return _normalise_masses(raw, sum(raw), dist, nmax)
-end
-
-## Unnormalised lag masses from the boundary CDFs, floored at zero.
+## Unnormalised lag masses from the boundary CDFs, floored at zero. The
+## Mooncake rule of `discretise_censored` builds the PMF from its own CDFs.
 function _lag_masses(pc, nmax::Integer)
     z0 = zero(eltype(pc))
     raw = Vector{eltype(pc)}(undef, nmax + 1)
@@ -97,19 +68,6 @@ function _lag_masses(pc, nmax::Integer)
     end
     raw[nmax + 1] = z0
     return raw
-end
-
-## Whether a mass total `s` takes the uniform fallback.
-_degenerate_total(s) = !isfinite(s) || s <= zero(s)
-
-## The masses `raw` over their total `s`, or a uniform PMF when `s` is
-## degenerate.
-function _normalise_masses(raw, s, dist, nmax::Integer)
-    if _degenerate_total(s)
-        z = zero(pdf(dist, oneunit(float(nmax))))
-        return fill(one(z) / (nmax + 1), nmax + 1)
-    end
-    return raw ./ s
 end
 
 """
@@ -363,13 +321,14 @@ function patch_infections(
         depletion = Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
     )
     renewal = Recurrence(g; modifiers)
-    ## With the history joined, the run starts with the seeds and the
-    ## arrivals are zero over them.
     (; y, trace) = renewal(
-        Rt_matrix; history = seeds_matrix, start = L + 1,
-        record = Trace(), include_history = true
+        Rt_matrix; history = seeds_matrix, start = L + 1, record = Trace()
     )
-    return (; infections = y, trace.importation)
+    ## The arrivals are zero over the seeds.
+    return (;
+        infections = hcat(seeds_matrix, y),
+        importation = hcat(zeros(Tp, np, L), collect(trace.importation)),
+    )
 end
 
 """
@@ -512,63 +471,18 @@ end
 Gaussian random walk in centred form, shifted by a known offset: entry `i`
 is the walk's level `i` plus `offset[i]`. The walk starts at `start`, and
 each level is `Normal` about the one before it with SD `σ`. The shifted
-values themselves are the sampled coordinates. `σ` is floored at `eps` so a
-zero draw still gives a proper density. [`rt_walk_model`](@ref) draws its
+values themselves are the sampled coordinates. A ComposableTimeSeries
+`RandomWalk` with the offset's steps as its input. `σ` is raised by `eps` so
+a zero draw still gives a proper density. [`rt_walk_model`](@ref) draws its
 weekly log-`R_t` knots from it, with the intervention ramp as the offset.
 """
-struct RandomWalkVector{
-        S <: Real, T <: Real, V <: AbstractVector{<:Real},
-    } <: Distributions.ContinuousMultivariateDistribution
-    "Level the first step is taken from."
-    start::S
-    "Per-step SD."
-    σ::T
-    "Shift added to each level."
-    offset::V
-end
-
-Base.length(d::RandomWalkVector) = length(d.offset)
-Base.eltype(::Type{<:RandomWalkVector}) = Float64
-
-function Distributions._logpdf(d::RandomWalkVector, x::AbstractVector)
-    T = float(
-        promote_type(
-            typeof(d.start), typeof(d.σ), eltype(d.offset), eltype(x)
-        )
+function shifted_random_walk(start::Real, σ::Real, offset::AbstractVector)
+    return RandomWalk()(
+        (; σ = σ + eps(typeof(float(σ))));
+        history = [start], length = length(offset),
+        input = diff(vcat(zero(eltype(offset)), offset))
     )
-    σ = d.σ + eps(typeof(float(d.σ)))
-    c = -log(σ) - T(log(2π) / 2)
-    s = zero(T)
-    prev = d.start
-    @inbounds for i in eachindex(x, d.offset)
-        level = x[i] - d.offset[i]
-        s += c - ((level - prev) / σ)^2 / 2
-        prev = level
-    end
-    return s
 end
-
-function Distributions._rand!(
-        rng::AbstractRNG, d::RandomWalkVector, x::AbstractVector{<:Real}
-    )
-    σ = d.σ + eps(typeof(float(d.σ)))
-    prev = d.start
-    @inbounds for i in eachindex(x, d.offset)
-        prev += σ * randn(rng)
-        x[i] = prev + d.offset[i]
-    end
-    return x
-end
-
-## The values are unconstrained, so a sampled walk links through the
-## identity.
-VectorBijectors.from_linked_vec(::RandomWalkVector) =
-    VectorBijectors.TypedIdentity()
-VectorBijectors.to_linked_vec(::RandomWalkVector) =
-    VectorBijectors.TypedIdentity()
-VectorBijectors.linked_vec_length(d::RandomWalkVector) = length(d)
-VectorBijectors.linked_optic_vec(d::RandomWalkVector) =
-    VectorBijectors.optic_vec(d)
 
 """
 Outbreak age in days: the elapsed time from the model-implied seeding

@@ -3,7 +3,7 @@
 # of the generative process — a single prior, a delay, the reproduction
 # number, the generating infection process, or the onset staging — so it
 # can be reused across composers without duplication. Delays are sampled
-# from priors and discretised with CensoredDistributions. Nothing is fixed.
+# from priors and discretised by `discretise_censored`. Nothing is fixed.
 
 ## `f(args...)` with no derivative passed back through it. Wraps work a
 ## submodel returns that reaches only `:=` quantities the fit reports, never
@@ -177,16 +177,22 @@ Log-density grounding the confirmed onset-to-sample convolution on the cohort:
 soft Normal fits of the convolution's continuous mean (the sum of the report
 and receipt leg means) and continuous median (from [`gamma_median_wh`](@ref) of
 the summed leg variances) to the reported `mean_obs`/`median_obs` with SDs
-`mean_se`/`median_se`. The fixed Gaussian normalising constants are dropped.
+`mean_se`/`median_se`. The fixed Gaussian normalising constants are dropped,
+so it is at most zero. Takes the two legs, or the convolution's own mean and
+SD.
 """
 function onset_to_sample_logweight(
         report_mean::Real, report_sd::Real,
         receipt_mean::Real, receipt_sd::Real, cfg
     )
-    μ = report_mean + receipt_mean
-    sd = sqrt(report_sd^2 + receipt_sd^2)
-    med = gamma_median_wh(μ, sd)
-    return -0.5 * ((cfg.mean_obs - μ) / cfg.mean_se)^2 -
+    return onset_to_sample_logweight(
+        report_mean + receipt_mean, sqrt(report_sd^2 + receipt_sd^2), cfg
+    )
+end
+
+function onset_to_sample_logweight(mean::Real, sd::Real, cfg)
+    med = gamma_median_wh(mean, sd)
+    return -0.5 * ((cfg.mean_obs - mean) / cfg.mean_se)^2 -
         0.5 * ((cfg.median_obs - med) / cfg.median_se)^2
 end
 
@@ -206,7 +212,7 @@ term. `Rt = exp.(log_Rt)`.
 
 The knots after the first are sampled as `log_Rt_knots`, the total
 log-`R_t` on each knot day with the ramp included. The walk is centred on
-those knots net of the ramp ([`RandomWalkVector`](@ref)), so the prior is
+those knots net of the ramp ([`shifted_random_walk`](@ref)), so the prior is
 the same random walk plus ramp. The data pin the total level, and in these
 coordinates the effect moves it only through the ramp's shape between
 knots.
@@ -265,7 +271,7 @@ with `log_R` the walk's knots net of the ramp, `log_R0` first.
     ## single knot still draws one value so the chain key exists; it is
     ## unused.
     shift = intervention_effect .* ramp_shape[days[min(2, nb):nb]]
-    log_Rt_knots ~ RandomWalkVector(log_R0, sigma_rw, shift)
+    log_Rt_knots ~ shifted_random_walk(log_R0, sigma_rw, shift)
     log_R = vcat(log_R0, log_Rt_knots[1:(nb - 1)] .- shift[1:(nb - 1)])
     ## Past the cut-off the walk continues from its last fitted knot, one
     ## knot a week, with innovations of its own step size. They are a new
@@ -1117,8 +1123,8 @@ survival fraction. Pass `offset_prior` to override. Returns
         offset_prior = Normal(0.0, 0.5)
     )
     recovery_offset ~ offset_prior
-    base = clamp(1 - CFR, eps(typeof(CFR)), one(CFR) - eps(typeof(CFR)))
-    p_recover := logistic(logit(base) + recovery_offset)
+    ## The log-odds of surviving are minus those of dying.
+    p_recover := logistic(recovery_offset - logit(CFR))
     return (; p_recover, recovery_offset)
 end
 
@@ -1531,32 +1537,6 @@ length-`n_streams` vector.
     k = 1.0 ./ (inv_sqrt_k .^ 2 .+ eps(eltype(inv_sqrt_k)))
     k_pop = 1.0 / (exp(μ_log)^2 + eps(typeof(float(μ_log))))
     return (; k, inv_sqrt_k, k_pop, μ_log, τ)
-end
-
-"""
-Independent ascertainment fractions for the DRC and Uganda surveillance
-systems. The two countries run different systems, DRC passive community
-surveillance and Uganda point-of-entry or hospital detection, so each
-ascertainment fraction has its own logit-scale prior with no shared
-parameter. An alternative to the composer-default
-[`pooled_ascertainment_model`](@ref) for sensitivity analyses that do not
-share strength between the two systems.
-
-Both fractions default to a logit-Normal prior centred on a reporting
-fraction of 0.75 with SD 0.6 (95% support roughly 0.48–0.91), reflecting
-the active case-finding and contact tracing of a declared Ebola response
-rather than baseline passive surveillance. Pass `drc_prior` /
-`uganda_prior` to set the two systems' priors separately.
-"""
-@model function independent_ascertainment_model(;
-        drc_prior = Normal(logit(0.75), 0.6),
-        uganda_prior = Normal(logit(0.75), 0.6)
-    )
-    logit_p_drc ~ drc_prior
-    logit_p_uganda ~ uganda_prior
-    p_drc := logistic(logit_p_drc)
-    p_uganda := logistic(logit_p_uganda)
-    return (; logit_p_drc, logit_p_uganda, p_drc, p_uganda)
 end
 
 """
@@ -2100,7 +2080,8 @@ daily matrix covers the horizon. The cut-off quantities stay at day `n`.
                 ρ_flow = -one(Tp)
             end
             flow_sd = σ_flow
-            ζ = vcat(z_od, z_flow)
+            ## A copy, as Enzyme rejects `vcat` of a view and an array.
+            ζ = vcat(z_od, collect(z_flow))
             importation_flow_sd := σ_flow
             importation_reciprocity := ρ_flow
         else

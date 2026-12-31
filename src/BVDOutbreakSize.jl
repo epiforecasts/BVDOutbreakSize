@@ -34,12 +34,14 @@ import Distributions
 using Distributions: Distribution, pdf, cdf, logpdf, Poisson,
     NegativeBinomial, BetaBinomial, Binomial, Normal,
     LogNormal, Beta, Chi,
-    Gamma, TDist, Uniform, truncated, censored, product_distribution,
+    Gamma, TDist, truncated, censored, product_distribution,
     Dirichlet, Multinomial, DiscreteUniform
-using CensoredDistributions: AnalyticalSolver, primary_censored,
-    primarycensored_cdf
+using ComposableTimeSeries: RandomWalk
+## Loaded for ComposableRecurrences' extension, which censors a delay to
+## daily masses.
+using CensoredDistributions: CensoredDistributions
 using StatsFuns: logit, logistic, logaddexp
-using SpecialFunctions: beta_inc, loggamma
+using SpecialFunctions: beta_inc, logbeta, loggamma
 import CairoMakie
 import AlgebraOfGraphics as AoG
 import PairPlots
@@ -58,7 +60,7 @@ export JOINT_FIT, BASELINE_FIT, FROZEN_FIT,
     OBSERVATION_STREAMS, STREAM_REPORTING_GRACE_DAYS,
     stream_id, stream_forecast_columns,
     history_first_date, history_last_date,
-    stream_first_date, stream_last_date,
+    stream_last_date,
     stream_reporting,
     stream_report_status,
     summary_table, posterior_summary, median_interval_text,
@@ -68,14 +70,14 @@ export JOINT_FIT, BASELINE_FIT, FROZEN_FIT,
     patch_headline, province_summary_table, province_forecast_headline,
     province_cfr_table, province_forecast_table,
     province_forecast_vs_truth, plot_province_forecast,
-    forecast_provinces, province_share_draws, PROVINCE_FORECAST_METHOD,
+    forecast_provinces, PROVINCE_FORECAST_METHOD,
     plot_province_forecast_detail, plot_cases_rt,
     fit_diagnostics, diagnostics_table,
     parameter_diagnostics, worst_parameters_table,
     family_diagnostics_table, diagnostic_spread_table,
     sampler_by_chain_table, divergence_location_table,
     diagnostic_contrast, diagnostic_contrast_table,
-    streams_table, comparison_table,
+    streams_table,
     bias_sample, stream_calibration, province_composition_panels,
     province_count_panels,
     onsets_over_time,
@@ -92,8 +94,8 @@ export JOINT_FIT, BASELINE_FIT, FROZEN_FIT,
     combined_callback, fit_callback,
     plot_cumulative_cases, plot_cumulative_trajectories,
     plot_stream_trajectories,
-    plot_density_overlay, plot_prior_predictive,
-    plot_posterior_predictive, plot_posterior_predictive_grid,
+    plot_density_overlay,
+    plot_posterior_predictive,
     plot_pair, plot_start_date_pair, plot_estimate_comparison,
     plot_correlation_heatmap, plot_stream_pairs, plot_recovery,
     plot_estimate_evolution, plot_evolution_by_group, area_evolution_groups,
@@ -138,7 +140,8 @@ export JOINT_FIT, BASELINE_FIT, FROZEN_FIT,
     seed_at_renewal_start,
     knot_days, future_knot_days, ForecastHorizon, horizon_days,
     with_horizon, forecast_days, generator_joint, recovery_observed_varnames,
-    simulate_recovery, recovery_data, recovery_density_check, recovery_fit,
+    simulate_recovery, recovery_logweight, recovery_data,
+    recovery_density_check, recovery_fit,
     recovery_table, recovery_verdict, recovery_seed_verdicts,
     recovery_overall, recovery_summary, recovery_chain_diagnostics,
     forecast_recovery_table,
@@ -166,7 +169,7 @@ export JOINT_FIT, BASELINE_FIT, FROZEN_FIT,
     death_testing_fraction_model, death_testing_scaling_model,
     specimen_intensity_model,
     surveillance_dispersion_model, pooled_dispersion_model,
-    independent_ascertainment_model, pooled_ascertainment_model,
+    pooled_ascertainment_model,
     # observation models
     deaths_model, reported_cases_model, confirmed_cases_model,
     confirmed_positivity_windows, confirmed_break_offset,
@@ -236,7 +239,7 @@ export JOINT_FIT, BASELINE_FIT, FROZEN_FIT,
         Meta.parse(
             "public NegBinomialVector, CensoredNegBinomialVector, " *
                 "StudentTVector, BetaBinomialVector, SplitCountVector, " *
-                "SafePoisson, SafeNegBinomial, RandomWalkVector"
+                "SafePoisson, SafeNegBinomial"
         )
     )
 end

@@ -23,7 +23,13 @@ end
     # DataFramesMeta and Chain aren't used in src/ — the data-wrangling
     # macros live in the scripts/ data tooling (confirm_insp_data.jl),
     # which runs under --project=. and needs the packages present.
-    Aqua.test_stale_deps(BVDOutbreakSize; ignore = [:DataFramesMeta, :Chain])
+    # ConvolvedDistributions and EpiAwareADTools are listed only to be pinned,
+    # until the packages that need them are released.
+    Aqua.test_stale_deps(
+        BVDOutbreakSize; ignore = [
+            :DataFramesMeta, :Chain, :ConvolvedDistributions, :EpiAwareADTools,
+        ]
+    )
 end
 
 @testitem "Aqua: deps_compat" tags = [:quality] begin

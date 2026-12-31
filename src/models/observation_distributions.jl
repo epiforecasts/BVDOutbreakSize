@@ -10,11 +10,18 @@
 # `<prefix>.obs`).
 
 ## `x` where it is finite and positive, otherwise `fallback`, and whether
-## `x` was kept. The domain guard of `safe_nbinomial`'s dispersion and
-## `safe_studentt`'s scale and degrees of freedom.
+## `x` was kept.
 @inline function _positive_or(x, fallback)
     on = isfinite(x) && x > zero(x)
     return (on ? x : fallback), on
+end
+
+## A dispersion or scale `x` for a log density, and whether `x` was kept. A
+## zero is floored, and a value that is negative or not finite is `NaN`, so
+## the sampler rejects the proposal.
+@inline function _density_scale(x)
+    e = eps(typeof(float(x)))
+    return _positive_or(x, iszero(x) ? e : oftype(e, NaN))
 end
 
 ## Count draws in floating point, floored to an `Int` that saturates at
@@ -55,8 +62,9 @@ end
 
 ## A beta-binomial count by the mixture `rand(::BetaBinomial)` uses, so a
 ## trial count within range draws the same count from the same generator
-## state.
+## state. A count has no `NaN`, so an overflowing simulation splits evenly.
 function _betabinomial_count(rng::AbstractRNG, d::BetaBinomial)
+    isfinite(d.α + d.β) || return _binomial_count(rng, d.n, 0.5)
     return _binomial_count(rng, d.n, rand(rng, Beta(d.α, d.β)))
 end
 
@@ -89,6 +97,8 @@ Base.minimum(::SafePoisson) = 0
 Base.maximum(::SafePoisson) = Inf
 Distributions.insupport(::SafePoisson, x::Real) = isinteger(x) && x >= 0
 function Distributions.logpdf(d::SafePoisson, x::Real)
+    ## `Poisson` throws on a mean out of its domain.
+    d.λ >= 0 || return oftype(float(d.λ), NaN)
     return logpdf(Poisson(d.λ), x)
 end
 function Base.rand(rng::AbstractRNG, d::SafePoisson)
@@ -98,8 +108,9 @@ end
 """
 NaN / Inf-safe `NegativeBinomial` constructor parameterised by mean `μ`
 and dispersion `k`, with clamping on the success probability so extreme
-NUTS proposals during warmup do not trip the distribution domain check.
-Shared by the count-stream observation submodels.
+values do not trip the distribution domain check. It makes the draws of the
+count streams and the tail of a censored count. [`SafeNegBinomial`](@ref) is
+the density, which is `NaN` at a `k` or `μ` that is negative or not finite.
 """
 function safe_nbinomial(k, μ)
     g = _nbinomial_params(k, μ)
@@ -111,7 +122,9 @@ end
 
 [`safe_nbinomial`](@ref)`(k, μ)` whose draws saturate at `typemax(Int)`
 rather than throwing `InexactError` past it, as [`SafePoisson`](@ref) does.
-`logpdf` is the `safe_nbinomial` one.
+`logpdf` takes the mean through [`safe_rate`](@ref) and is written in `k` and
+`μ`, so it holds at a floored mean, where `1 - p` is lost to rounding. A `k`
+that is negative or not finite gives a `NaN` density.
 """
 struct SafeNegBinomial{T <: Real, M <: Real} <:
     Distributions.DiscreteUnivariateDistribution
@@ -126,32 +139,41 @@ Base.minimum(::SafeNegBinomial) = 0
 Base.maximum(::SafeNegBinomial) = Inf
 Distributions.insupport(::SafeNegBinomial, x::Real) = isinteger(x) && x >= 0
 function Distributions.logpdf(d::SafeNegBinomial, x::Real)
-    return logpdf(safe_nbinomial(d.k, d.μ), x)
+    r, _ = _density_scale(d.k)
+    return _nbinomial_logpdf(r, safe_rate(d.μ), x)
 end
 function Base.rand(rng::AbstractRNG, d::SafeNegBinomial)
     return _saturated_count(_nbinomial_count(rng, safe_nbinomial(d.k, d.μ)))
 end
 
 ## The guarded parameters `safe_nbinomial(k, μ)` builds from: the dispersion
-## `r`, the floored mean `m` and the success probability `p`, with whether
-## `p` fell inside its clamp. `r` is guarded as well as `p`, because
-## `NegativeBinomial(0, p)` throws `DomainError: r > 0`, which aborts a
-## gradient rather than rejecting the step.
+## `r` and the clamped success probability `p`. `r` is guarded as well as
+## `p`, because `NegativeBinomial(0, p)` throws `DomainError: r > 0`, which
+## aborts a simulation.
 @inline function _nbinomial_params(k, μ)
     r, _ = _positive_or(k, eps(typeof(k)))
     m = max(μ, eps(typeof(μ)))
     p_raw = r / (r + m)
     lo = eps(typeof(r))
     hi = one(r) - lo
-    p_on = isfinite(p_raw) && !(p_raw > hi) && !(p_raw < lo)
     p = isfinite(p_raw) ? clamp(p_raw, lo, hi) : lo
-    return (; r, m, p, p_on)
+    return (; r, p)
+end
+
+## Log density at the count `x` of the negative binomial with dispersion `r`
+## and mean `m`, both positive:
+##
+##     log Γ(r + x) − log Γ(r) − log x! − r log(1 + m / r) − x log(1 + r / m).
+@inline function _nbinomial_logpdf(r, m, x)
+    ℓ = -r * log1p(m / r)
+    isinteger(x) && x >= 0 || return oftype(ℓ, -Inf)
+    iszero(x) && return ℓ
+    return ℓ - x * log1p(r / m) - log(r + x) - logbeta(r, x + 1)
 end
 
 """
-Independent [`safe_nbinomial`](@ref) counts, entry `i` about the
-[`safe_rate`](@ref) of `μ[i]` with the shared dispersion `k`. `logpdf` sums
-the entries' terms in one loop.
+Independent [`SafeNegBinomial`](@ref) counts, entry `i` about `μ[i]` with
+the shared dispersion `k`. `logpdf` sums the entries' terms in one loop.
 """
 struct NegBinomialVector{T <: Real, V <: AbstractVector{<:Real}} <:
     Distributions.DiscreteMultivariateDistribution
@@ -167,7 +189,7 @@ Base.eltype(::Type{<:NegBinomialVector}) = Int
 function Distributions._logpdf(d::NegBinomialVector, x::AbstractVector)
     s = zero(float(promote_type(typeof(d.k), eltype(d.μ))))
     @inbounds for i in eachindex(d.μ, x)
-        s += logpdf(safe_nbinomial(d.k, safe_rate(d.μ[i])), x[i])
+        s += logpdf(SafeNegBinomial(d.k, d.μ[i]), x[i])
     end
     return s
 end
@@ -251,6 +273,9 @@ function Distributions._logpdf(
     below = x .< upper
     s = logpdf(NegBinomialVector(d.k, d.μ[below]), x[below])
     @inbounds for i in findall(!, below)
+        ## `safe_nbinomial` would replace either, so `NaN` is returned here.
+        isnan(first(_density_scale(d.k)) + safe_rate(d.μ[i])) &&
+            return oftype(s, NaN)
         s += x[i] > upper[i] ? oftype(s, -Inf) :
             nbinomial_logtail(safe_nbinomial(d.k, safe_rate(d.μ[i])), x[i])
     end
@@ -277,14 +302,14 @@ has mean `n·p` and variance `n·p·(1 − p)·(1 + (n − 1)·ρ)`, so `ρ → 
 recovers the plain `Binomial(n, p)` and larger `ρ` inflates the variance
 above it. This carries the day-to-day laboratory batching and within-window
 positivity heterogeneity a pooled per-window `p` does not. `ρ` is floored
-away from `0` and `p` clamped into `(0, 1)` so the distribution stays
-defined under extreme NUTS proposals. Shared by the confirmed-positives
-windows.
+away from `0` and `p` clamped into `(0, 1)`, which takes up rounding at
+either end. A `p` or `ρ` that is not finite gives a `NaN` density. Shared by
+the confirmed-positives windows.
 """
 function safe_betabinomial(n::Integer, p, ρ)
     T = float(promote_type(typeof(p), typeof(ρ)))
     g = _betabinomial_shapes(p, _betabinomial_concentration(T, ρ).s)
-    return BetaBinomial(n, g.α, g.β)
+    return BetaBinomial(n, g.α, g.β; check_args = false)
 end
 
 ## The concentration `s = (1 − ρc) / ρc` of `safe_betabinomial`, with the
@@ -295,7 +320,7 @@ end
     ρ_lo = T(1.0e-6)
     ρ_hi = one(T) - ρ_lo
     ρ_on = isfinite(ρ) && !(ρ < ρ_lo) && !(ρ > ρ_hi)
-    ρc = isfinite(ρ) ? clamp(T(ρ), ρ_lo, ρ_hi) : ρ_lo
+    ρc = isfinite(ρ) ? clamp(T(ρ), ρ_lo, ρ_hi) : T(NaN)
     return (; s = (one(T) - ρc) / ρc, ρc, ρ_on)
 end
 
@@ -306,7 +331,7 @@ end
 @inline function _betabinomial_shapes(p, s::T) where {T}
     lo = eps(T)
     p_on = isfinite(p) && !(p < lo) && !(p > one(T) - lo)
-    pc = isfinite(p) ? clamp(T(p), lo, one(T) - lo) : one(T) / 2
+    pc = isfinite(p) ? clamp(T(p), lo, one(T) - lo) : T(NaN)
     sα = s * pc
     sβ = s * (one(T) - pc)
     return (;
@@ -337,9 +362,22 @@ Base.eltype(::Type{<:BetaBinomialVector}) = Int
 function Distributions._logpdf(d::BetaBinomialVector, x::AbstractVector)
     s = zero(float(promote_type(eltype(d.p), typeof(d.ρ))))
     @inbounds for i in eachindex(d.trials, d.p, x)
-        s += logpdf(safe_betabinomial(d.trials[i], d.p[i], d.ρ), x[i])
+        (; n, α, β) = safe_betabinomial(d.trials[i], d.p[i], d.ρ)
+        s += _betabinomial_logpdf(n, α, β, x[i])
     end
     return s
+end
+
+## `logpdf(BetaBinomial(n, α, β), x)`, in `loggamma`, as Enzyme is several
+## times slower through the `logbeta` that Distributions uses. Each pair of
+## terms cancels exactly when there are no trials.
+@inline function _betabinomial_logpdf(n, α, β, x)
+    s = α + β
+    ℓ = loggamma(s) - loggamma(n + s)
+    0 <= x <= n || return oftype(ℓ, -Inf)
+    return ℓ + (loggamma(x + α) - loggamma(α)) +
+        (loggamma(n - x + β) - loggamma(β)) -
+        log1p(n) - logbeta(x + 1, n - x + 1)
 end
 
 function Distributions._rand!(
@@ -356,10 +394,9 @@ end
 """
     safe_studentt(μ, σ, ν)
 
-NaN / Inf-safe location-scale Student-t distribution `μ + σ · Tν`, built
-from `Distributions.TDist(ν)` via the affine-combination operators. `σ` is
-floored away from zero and non-finite values, mirroring
-[`safe_nbinomial`](@ref)'s domain guard. A non-positive or non-finite `ν`
+Location-scale Student-t distribution `μ + σ · Tν` that does not throw. A zero
+`σ` is floored, and one that is negative or not finite gives a `NaN` density,
+so the sampler rejects the proposal. A non-positive or non-finite `ν`
 falls back to `4`, the caller's own default, rather than to the smallest
 value `TDist` accepts: `TDist(1)` is Cauchy, so a floor at the domain edge
 would turn a bad degrees-of-freedom argument into a likelihood with no mean
@@ -371,14 +408,13 @@ at some onset date than an earlier one, from digitisation noise rather than
 a real reporting reversal) and so cannot take a count distribution.
 """
 function safe_studentt(μ::Real, σ::Real, ν::Real)
-    σc, _ = _studentt_scale(σ)
+    σc, _ = _density_scale(σ)
     νc, _ = _studentt_dof(ν)
     return μ + σc * TDist(νc)
 end
 
-## `safe_studentt`'s guards on the scale and the degrees of freedom, each
-## returning the guarded value and whether the argument was kept.
-_studentt_scale(σ) = _positive_or(σ, eps(typeof(float(σ))))
+## `safe_studentt`'s guard on the degrees of freedom, and whether `ν` was
+## kept.
 _studentt_dof(ν) = _positive_or(ν, oftype(float(ν), 4))
 
 ## One cell's term of a `StudentTVector`'s `logpdf`, given the normalising
@@ -386,7 +422,7 @@ _studentt_dof(ν) = _positive_or(ν, oftype(float(ν), 4))
 ## gradient reads: the standardised residual `z`, `log1p(z² / ν)` and the
 ## guarded scale with whether it was kept.
 @inline function _studentt_cell(c, νp12, νc, μ, σ, x)
-    σc, σ_on = _studentt_scale(σ)
+    σc, σ_on = _density_scale(σ)
     z = (x - μ) / σc
     l1 = log1p(z^2 / νc)
     return (; ℓ = (c - νp12 * l1) - log(σc), z, l1, σc, σ_on)

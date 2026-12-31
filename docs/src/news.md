@@ -9,10 +9,46 @@ Major versions of the report are kept as [GitHub Releases](https://github.com/ep
 
 - Each results release has `rt_draws.csv`, the joint draws of the log reproduction number at the cut-off for the nation and each province (#1235).
 
+### Model
+
+- The negative binomial count streams score each count from its dispersion and mean rather than from a success probability.
+  An expected count on its floor with cases observed now has the right density and gradient (#1298, #1299).
+  Other values are unchanged to rounding.
+- A Gamma delay narrow enough for its gamma function to overflow, with a shape above about 125, keeps its own daily weights rather than taking the uniform fallback (#1297).
+  Other delays are unchanged to rounding.
+- The in-care confirmation modifier now scales the cumulative confirmation hazard, `1 - (1 - h)^ρ`, rather than the daily chance `ρ h`.
+  The daily chance can no longer pass one, as it did in 7 of the 2,000 published draws.
+  Every draw changes slightly.
+- An expected count that is negative or not finite now gives a `NaN` density, so the sampler rejects the proposal.
+  So does a dispersion, a share, a scale or a delay that is not finite, or a delay with no mass inside its window.
+  Before, each was replaced by a stand-in value, which could hide a fault.
+  Values near the fit are unchanged.
+- A health-zone draw in which no zone of a province has any force of infection, but the province has infections, gives `NaN` rather than no infections.
+- Test positivity, the reporting level of the onset curve and the recovery probability are written so that they stay between zero and one, and their limits are removed.
+  Values are unchanged to rounding.
+
 ### Infrastructure
 
 - A health-zone fit is reused only with the national fit it was made from (#1311).
   Its cache key now holds a digest of that fit, and its artifact no longer carries a copy of it.
+- The recovery check draws its simulated outbreaks from the prior the model is fitted with, including the term that ties the onset-to-sample delay to its published mean and median.
+  Each seed now gives a different outbreak, so earlier recovery results do not carry over (#1315).
+- Enzyme differentiates the joint and the health-zone model on Julia 1.13 and matches Mooncake.
+  Mooncake stays the default, as Enzyme takes about half an hour to compile the joint and is slower per gradient.
+- CensoredDistributions, ComposableRecurrences and ComposableTimeSeries are pinned to development commits ahead of their releases.
+  ConvolvedDistributions and EpiAwareADTools are listed only to be pinned, as Julia 1.12 needs both to resolve, and go once they are released.
+  The delay discretisation takes its daily masses from ComposableRecurrences.
+  The zone model reads its imports from the recurrence, and `zone_mixed_outputs` is removed.
+- The random walk on log Rt is ComposableTimeSeries' `RandomWalk`, and `RandomWalkVector` is removed.
+- The lower compat bounds of Distributions and SpecialFunctions rise to 0.25.130 and 2.5, which EpiAwareADTools needs.
+- Functions that nothing but the tests used are removed.
+  `stream_first_date` is `history_first_date` on the stream's history.
+  `plot_prior_predictive` is `plot_posterior_predictive` with `predictive_label = "Prior"`, and `plot_posterior_predictive_grid` is that function once for each fit.
+  `comparison_table` compared an outbreak size with the intervals `posterior_summary` gives.
+  `province_share_draws` divided the draws of `forecast_provinces` by their total.
+  `independent_ascertainment_model` has no replacement, and the model uses `pooled_ascertainment_model`.
+- Turing is limited to 0.46 for the refit that follows this change, so that the sampler stays the same.
+  The limit is temporary.
 - The ComposableRecurrences pin moves to `6e333f33`, its `main` ahead of the 0.2.0 release (#1295).
 - The minimum Julia version is now 1.12, as ComposableRecurrences now requires it.
   The oldest-Julia test cell and the downgrade job run on 1.12.

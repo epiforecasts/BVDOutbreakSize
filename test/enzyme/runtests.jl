@@ -20,7 +20,7 @@ using Turing: DynamicPPL
 using LogDensityProblems: logdensity_and_gradient
 using Random: seed!
 using BVDOutbreakSize: default_adtype, enzyme_adtype,
-    exports_only_model, bvd_joint
+    exports_only_model, bvd_joint, censoring_cap
 
 include(joinpath(@__DIR__, "..", "ad_fixtures.jl"))
 
@@ -77,6 +77,13 @@ failed = try
                 @test ad isa AutoEnzyme
                 @test ad isa AutoEnzyme{<:Any, Enzyme.Duplicated}
                 @test ad.mode === Enzyme.set_runtime_activity(Enzyme.Reverse)
+            end
+
+            @testset "only data is marked as passing no derivative" begin
+                cap = (; days = [1, 5], counts = [3, 4])
+                f(x) = sum(abs2, censoring_cap([1, 5], x, cap))
+                mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+                @test Enzyme.gradient(mode, f, [10.0, 2.0])[1] ≈ [20.0, 0.0]
             end
 
             @testset "gradient matches Mooncake on a single-stream model" begin

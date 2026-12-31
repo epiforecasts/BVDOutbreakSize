@@ -243,6 +243,17 @@ end
     @test any(k -> occursin("cdeath_step", string(k)), keys(θ))
     @test isfinite(logjoint(m, θ))
 
+    ## A step that takes the modelled count below zero is penalised, not
+    ## rejected.
+    below = confirmed_deaths_only_model(
+        40, 490, 800;
+        deaths_history = (; days = [20, 40], counts = [400, 800]),
+        confirmed_deaths_history = hist,
+        confirmed_break_days = [35],
+        confirmed_break_gross_deaths = [5_000]
+    )
+    @test isfinite(logjoint(below, θ))
+
     ## Undeclared, no step is sampled: the block is opt-in.
     m0 = confirmed_deaths_only_model(
         40, 490, 800;

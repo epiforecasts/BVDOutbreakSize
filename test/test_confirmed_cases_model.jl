@@ -180,14 +180,18 @@ end
     using BVDOutbreakSize: composition_positivity
 
     ## With no enrichment and a perfect assay the positivity is the pool
-    ## composition φ = BVD / pool, clamped to [lo, hi].
-    bvd = [2.0, 0.0, 5.0, 1.0]
+    ## composition BVD / pool, and an empty window has none.
+    bvd = [2.0, 0.0, 5.0, 0.0]
     pool = [8.0, 3.0, 5.0, 0.0]
-    lo, hi = 1.0e-8, 1 - 1.0e-8
-    p = composition_positivity(
-        1:4, bvd, pool, zeros(4), 0.0, 1.0, 1.0, 1.0, lo, hi
-    )
-    @test p ≈ clamp.(bvd ./ (pool .+ lo), lo, hi)
-    @test p[1] ≈ 0.25
-    @test p[4] == hi
+    clock = zeros(4)
+    p = composition_positivity(bvd, pool, clock, 0.0, 1.0, 1.0, 1.0)
+    @test p ≈ [0.25, 0.0, 1.0, 0.0] atol = 1.0e-7
+    ## The enrichment is a shift in the log-odds of the share.
+    δ = 1.3
+    q = composition_positivity(bvd[1:1], pool[1:1], clock[1:1], δ, 1.0, 1.0, 1.0)
+    @test only(q) ≈ 1 / (1 + 3 * exp(-δ)) rtol = 1.0e-7
+    ## The assay bounds the positivity by its false positives and its
+    ## sensitivity.
+    r = composition_positivity(bvd, pool, clock, δ, 1.0, 0.9, 0.97)
+    @test all(0.03 - 1.0e-12 .<= r .<= 0.9 + 1.0e-12)
 end

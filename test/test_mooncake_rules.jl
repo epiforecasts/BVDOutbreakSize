@@ -27,8 +27,8 @@
         onset_report_moments, StudentTVector,
         BetaBinomialVector, censoring_cap, euler_lotka_r,
         zone_share_renewal_kernel, zone_pre_convolution, zone_window_reports,
-        zone_gravity_kernel, zone_import_fraction, zone_mixed_outputs,
-        zone_unmixed_outputs, zone_split_inputs,
+        zone_gravity_kernel, zone_import_fraction, zone_share_outputs,
+        zone_split_inputs,
         occupancy_outputs,
         _share_out, _admission_centred_shares,
         _background_admission_shares, sum_to_zero_basis,
@@ -127,16 +127,11 @@
 
     ## Health-zone renewal inputs: `sizes` zones per patch on an `nd`-day
     ## grid opening at day `t0`, with the parent trajectories reaching the
-    ## last day. The within block is zero on the diagonal and across
-    ## patches and normalised down each origin's column, the between block
-    ## zero within a patch. `quiet` underflows every deviation, so every
-    ## zone's force is zero, every patch total sits on its floor and the
-    ## import pattern is empty; that whole region is flat, so the
-    ## finite-difference steps stay off the floor's kink. `mixing = false`
-    ## takes the unmixed signature.
-    function zone_args(
-            rng, sizes; nd = 12, t0 = 4, L = 4, mixing = true, quiet = false
-        )
+    ## last day. The within block is normalised down each origin's column.
+    ## The entries that are zero in the model, a zone to itself and to the
+    ## other block's patches, are 0.02 here, as finite differences would take
+    ## a zero below its range. `mixing = false` takes the unmixed signature.
+    function zone_args(rng, sizes; nd = 12, t0 = 4, L = 4, mixing = true)
         np, nz = length(sizes), sum(sizes)
         n = t0 + nd - 1
         patch_of_zone = reduce(
@@ -147,7 +142,7 @@
             push!(ranges, start:(start + k - 1))
             start += k
         end
-        δ = quiet ? fill(-2.0e3, nd, nz) : 0.3 .* randn(rng, nd, nz)
+        δ = 0.3 .* randn(rng, nd, nz)
         w0 = reduce(
             vcat, [(w = rand(rng, k) .+ 0.2; w ./ sum(w)) for k in sizes];
             init = Float64[]
@@ -157,13 +152,13 @@
             abs.(randn(rng, np, n)) .+ 0.5,
         )
         mixing || return (base..., nothing, nothing)
-        within, between = zeros(nz, nz), zeros(nz, nz)
+        within, between = fill(0.02, nz, nz), fill(0.02, nz, nz)
         for a in 1:nz, b in 1:nz
             a == b && continue
             if patch_of_zone[a] == patch_of_zone[b]
-                within[a, b] = rand(rng)
+                within[a, b] = 0.5 + 0.5 * rand(rng)
             else
-                between[a, b] = rand(rng)
+                between[a, b] = 0.5 + 0.5 * rand(rng)
             end
         end
         for zs in ranges, b in zs
@@ -348,14 +343,16 @@
             rand(rng, 14) .+ 1, 2.7e7; perf = true
         )
 
-        ## No self-importation, a daily importation intensity per patch and
-        ## one pool per patch.
+        ## A daily importation intensity per patch and one pool per patch.
+        ## The kernel's diagonal, which importation ignores, is above zero
+        ## as finite differences would take a zero below its range.
         function patch_args(np, n, L, G; pool = 1.0e6, rng = rng)
-            K = rand(rng, np, np) .* 0.2
-            foreach(p -> K[p, p] = 0, 1:np)
+            K = 0.05 .+ 0.15 .* rand(rng, np, np)
+            foreach(p -> K[p, p] = 0.02, 1:np)
             return (
                 abs.(randn(rng, np, n)) .* 0.3 .+ 1.0, pmf(rng, G),
-                rand(rng, np, L) .+ 1.0, K, rand(rng, np, n) .* 0.5,
+                rand(rng, np, L) .+ 1.0, K,
+                0.05 .+ 0.4 .* rand(rng, np, n),
                 pool .* (rand(prng, np) .+ 0.5),
             )
         end
@@ -381,22 +378,14 @@
             patch_args(3, 220, 14, 35)...; perf = true
         )
 
-        ## Floored inputs sit inside the flat region, away from the kink, so
-        ## the finite-difference steps stay on one side: means below the
-        ## `safe_rate` floor and a negative `k` on its fallback. A `k` large
-        ## enough to clamp `p` is too large for a finite-difference step to
-        ## move, so the guarded-inputs item checks that clamp instead.
+        ## A negative `k` sits on its fallback. The guarded-inputs item checks
+        ## a mean on its floor, which a finite-difference step would leave.
         μ = exp.(4 .+ 0.5 .* randn(rng, 60))
         x = rand(rng, 0:120, 60)
         x[3] = 0
         for k in (8.3, 0.7, 150.0)
             add!("k = $k", _logpdf, NegBinomialVector(k, μ), x)
         end
-        add!(
-            "floored means", _logpdf,
-            NegBinomialVector(8.3, [μ; -1.0; -5.0]), [x; 3; 0]
-        )
-        add!("fallback k", _logpdf, NegBinomialVector(-1.0, μ), x)
         add!("empty", _logpdf, NegBinomialVector(8.3, Float64[]), Int[])
         add!(
             "n = 220", _logpdf,
@@ -519,10 +508,6 @@
             "float increments", _logpdf, StudentTVector(m, σ, 4.0),
             m .+ 3 .* σ .* randn(rng, 60)
         )
-        add!(
-            "floored scales", _logpdf,
-            StudentTVector([m; -2.0; 1.0], [σ; -1.0; -3.0], 4.0), [y; 1; -4]
-        )
         add!("default ν", _logpdf, StudentTVector(m, σ, -1.0), y)
         add!(
             "n = 220", _logpdf,
@@ -565,13 +550,10 @@
 
         ## The health-zone renewal on two patches of three and two zones,
         ## and the branches of its coupled loop: the import pattern the
-        ## other patch sets, a patch with no zones, a generation interval
-        ## longer than the grid, and every patch total on its floor, where
-        ## the import pattern is empty too and the arrivals take the
-        ## fallback that splits them on the mixed force. The unmixed
-        ## signature takes `nothing` for both mixing arguments. The cases
-        ## draw from their own stream so the cases after them keep their
-        ## inputs.
+        ## other patch sets, a patch with no zones and a generation interval
+        ## longer than the grid. The unmixed signature takes `nothing` for
+        ## both mixing arguments. The cases draw from their own stream so the
+        ## cases after them keep their inputs.
         zone = zone_share_renewal_kernel
         zrng = Xoshiro(779)
         add!("2 patches", zone, zone_args(zrng, [3, 2])...)
@@ -579,41 +561,18 @@
         add!("patch with no zones", zone, zone_args(zrng, [3, 0, 2])...)
         add!("G > n", zone, zone_args(zrng, [3, 2]; nd = 3, L = 6)...)
         add!(
-            "floored patch totals", zone,
-            zone_args(zrng, [3, 2]; quiet = true)...
-        )
-        add!(
-            "floored patch totals, unmixed", zone,
-            zone_args(zrng, [3, 2]; mixing = false, quiet = true)...
-        )
-        add!(
             "62 zones, n = 220", zone,
             zone_args(zrng, [21, 21, 20]; nd = 220, t0 = 30, L = 12)...;
             perf = true
         )
 
         ## The read-out after the zone renewal, from the zones' infections
-        ## and the split's trace: a patch with no zones, a patch whose
-        ## import pattern is empty on some days (so the arrivals split on
-        ## the spilled force, with no other zone's pattern to perturb into
-        ## it), and the unmixed shares and forces.
+        ## and the recorded pressure.
         function readout_args(rng, sizes; nd = 12, t0 = 4, L = 4)
-            I_bar, g, δ, w0, ranges, t0_, fp, mix, ε = zone_args(
-                rng, sizes; nd, t0, L
-            )
+            I_bar, _, δ, _, ranges, t0_ = zone_args(rng, sizes; nd, t0, L)
             nz = size(δ, 2)
-            tr = rand(rng, 2nz, nd) .+ 0.1
-            return (
-                mixed = (
-                    rand(rng, nz, nd) .+ 0.1, tr, rand(rng, nz, nd),
-                    rand(rng, nz, nd), I_bar, mix.import_fraction, ranges,
-                    t0_,
-                ),
-                unmixed = (
-                    rand(rng, nz, nd) .+ 0.1, rand(rng, nz, nd),
-                    rand(rng, nz, nd), I_bar, ranges, t0_,
-                ),
-            )
+            return rand(rng, nz, nd) .+ 0.1, rand(rng, nz, nd),
+                rand(rng, nz, nd), I_bar, ranges, t0_
         end
         ## The split's inputs from the daily deviations, the initial shares
         ## and the pre-grid patch forces, with a patch that has no zones.
@@ -659,18 +618,14 @@
                 perf = true
             )
         end
-        ra = readout_args(zrng, [3, 2])
-        add!("2 patches", zone_mixed_outputs, ra.mixed...)
-        add!("2 patches", zone_unmixed_outputs, ra.unmixed...)
-        ra = readout_args(zrng, [3, 0, 2]; nd = 3, L = 6)
-        add!("patch with no zones, G > n", zone_mixed_outputs, ra.mixed...)
+        add!("2 patches", zone_share_outputs, readout_args(zrng, [3, 2])...)
         add!(
-            "patch with no zones, G > n", zone_unmixed_outputs, ra.unmixed...
+            "patch with no zones, G > n", zone_share_outputs,
+            readout_args(zrng, [3, 0, 2]; nd = 3, L = 6)...
         )
-        ra = readout_args(zrng, [21, 21, 20]; nd = 220, t0 = 30, L = 12)
-        add!("62 zones, n = 220", zone_mixed_outputs, ra.mixed...; perf = true)
         add!(
-            "62 zones, n = 220", zone_unmixed_outputs, ra.unmixed...;
+            "62 zones, n = 220", zone_share_outputs,
+            readout_args(zrng, [21, 21, 20]; nd = 220, t0 = 30, L = 12)...;
             perf = true
         )
 
@@ -810,8 +765,7 @@
         )
 
         ## The model's delays at their own truncations, a short truncation,
-        ## a large Gamma shape, a Weibull far into its tail, and a LogNormal
-        ## with no mass before `nmax`, which takes the uniform fallback.
+        ## a large Gamma shape and a Weibull far into its tail.
         delays = [
             ("generation interval", Gamma(2.71, 5.65)),
             ("onset to report", Gamma(1.178, 3.694)),
@@ -829,9 +783,6 @@
         add!("nmax = 5", discretise_censored, Gamma(2.71, 5.65), 5)
         add!("Gamma shape 50", discretise_censored, Gamma(50.0, 0.5), 40)
         add!("Weibull tail", discretise_censored, Weibull(2.0, 3.0), 40)
-        add!(
-            "uniform fallback", discretise_censored, LogNormal(50.0, 0.5), 20
-        )
         return cases
     end
 end
@@ -1104,27 +1055,49 @@ end
     rng = Xoshiro(20260923)
     μ = exp.(4 .+ 0.5 .* randn(rng, 60))
     x = rand(rng, 0:120, 60)
-    ## `k` large enough that `p` clamps at `1 − eps` for every count.
-    @test all(
-        iszero, only(mgrad(b -> logpdf(NegBinomialVector(1.0e20, b), x), μ))
-    )
+    ## At a very large `k` the mean takes the Poisson derivative.
+    @test only(mgrad(b -> logpdf(NegBinomialVector(1.0e20, b), x), μ)) ≈
+        x ./ μ .- 1
+
+    ## A zero mean is floored and passes no derivative, and the others keep
+    ## theirs. `k / (k + eps)` rounds to a clamp bound at the last two.
+    for k in (8.3, 0.7, 1.1, 2.17)
+        nb(b) = logpdf(NegBinomialVector(k, b), [x; 3; 0])
+        g = only(mgrad(nb, [μ; 0.0; 0.0]))
+        @test all(iszero, g[61:62])
+        @test g[1:60] ≈ only(mgrad(b -> logpdf(NegBinomialVector(k, b), x), μ))
+        ## A mean below zero gives a `NaN` density.
+        @test isnan(nb([μ; -1.0; 0.0]))
+    end
+
+    ## A zero dispersion is floored and passes no derivative.
+    @test iszero(only(mgrad(a -> logpdf(NegBinomialVector(a, μ), x), 0.0)))
 
     m = 20 .* randn(rng, 60)
     σ = exp.(1 .+ 0.5 .* randn(rng, 60))
     y = round.(Int, m .+ 3 .* σ .* randn(rng, 60))
-    ## A scale at or below its floor, or infinite, passes no derivative to
-    ## the scale but still passes one to the mean.
-    m0, σ0, y0 = [m; 3.0; -2.0; 0.5], [σ; 0.0; -1.0; Inf], [y; 5; 1; 2]
-    gm, gσ = mgrad((a, b) -> logpdf(StudentTVector(a, b, 4.0), y0), m0, σ0)
-    @test all(iszero, gσ[61:63])
-    @test all(!iszero, gm[61:63])
+    ## A zero scale is floored, and passes no derivative to the scale but
+    ## still passes one to the mean.
+    gm, gσ = mgrad(
+        (a, b) -> logpdf(StudentTVector(a, b, 4.0), [y; 5]), [m; 3.0], [σ; 0.0]
+    )
+    @test iszero(gσ[61])
+    @test !iszero(gm[61])
+    ## A dispersion or scale below zero gives a `NaN` density through the
+    ## rules too.
+    for (f, v) in (
+            (a -> logpdf(NegBinomialVector(a, μ), x), -1.0),
+            (b -> logpdf(StudentTVector([m; 1.0], b, 4.0), [y; -4]), [σ; -3.0]),
+        )
+        rule = Mooncake.build_rrule(f, v)
+        @test isnan(first(Mooncake.value_and_gradient!!(rule, f, v)))
+    end
     ## A defaulted `ν` passes no derivative.
     @test iszero(only(mgrad(d -> logpdf(StudentTVector(m, σ, d), y), -1.0)))
 
     ## Deviations far enough below zero that every zone's force underflows
-    ## leave each patch total on its floor. The shares and the infections
-    ## are then zero whatever the deviations and the patch trajectories do,
-    ## so neither takes a derivative.
+    ## leave nothing to share a patch's infections over, so the draw is
+    ## rejected.
     nd, nz, np, t0 = 6, 4, 2, 3
     ranges = [1:2, 3:4]
     n = t0 + nd - 1
@@ -1134,13 +1107,9 @@ end
     renewal(Ib, δ) = zone_share_renewal_kernel(
         Ib, g, δ, w0, ranges, t0, fp, nothing, nothing
     )
-    gIb, gδ = mgrad(
-        (Ib, δ) -> sum(renewal(Ib, δ).shares) +
-            sum(renewal(Ib, δ).infections),
-        rand(rng, np, n) .+ 1.0, fill(-2.0e3, nd, nz)
+    @test all(
+        isnan, renewal(rand(rng, np, n) .+ 1.0, fill(-2.0e3, nd, nz)).shares
     )
-    @test all(iszero, gIb)
-    @test all(iszero, gδ)
 
     ## A day with no patch stock splits its demand equally, so the stocks
     ## take no derivative there and the demand takes the mean cotangent.
@@ -1154,25 +1123,48 @@ end
     @test all(!iszero, gs[:, 4])
     @test gd[5] ≈ sum(weights[:, 5]) / 4
 
-    ## Delays a warm-up proposal can reach. Those on the uniform fallback
-    ## pass no derivative. A shape too large for the incomplete gamma
-    ## derivative to converge passes `NaN` to the shape rather than
-    ## throwing.
+    ## Delays a warm-up proposal can reach. Those with no usable mass give
+    ## `NaN` weights and pass no derivative. A shape too large for the
+    ## incomplete gamma derivative to converge passes `NaN` to the shape
+    ## rather than throwing.
     pmf_grad(d) = Mooncake.value_and_pullback!!(
         Mooncake.build_rrule(discretise_censored, d, 20), ones(21),
         discretise_censored, d, 20
     )
     for d in (
             Gamma(Inf, 1.0), Gamma(2.0, Inf), LogNormal(0.0, Inf),
-            Weibull(1.0, Inf),
+            Weibull(1.0, Inf), LogNormal(50.0, 0.5),
         )
         v, (_, d̄, _) = pmf_grad(d)
-        @test all(==(1 / 21), v)
+        @test all(isnan, v)
         @test all(iszero, values(d̄.fields))
     end
     v, (_, d̄, _) = pmf_grad(Gamma(1.0e12, 1.0e-11))
     @test sum(v) ≈ 1
     @test isnan(d̄.fields.α)
+end
+
+@testitem "censoring_cap: no derivative for data, one for a fitted value" tags = [:ad] begin
+    using Mooncake: Mooncake, MinimalCtx, ReverseMode
+    using BVDOutbreakSize: censoring_cap, load_observations
+
+    held(sig) = Mooncake.is_primitive(
+        MinimalCtx, ReverseMode, sig, Base.get_world_counter()
+    )
+    obs = load_observations()
+    cap = typeof(obs.bed_capacity_history)
+    @test held(Tuple{typeof(censoring_cap), Vector{Int}, Vector{Int}, cap})
+    @test held(Tuple{typeof(censoring_cap), Vector{Int}, Missing, cap})
+    @test !held(
+        Tuple{typeof(censoring_cap), Vector{Int}, Vector{Float64}, cap}
+    )
+    ## A fitted occupancy above the recorded beds sets the bound.
+    f(x) = sum(
+        abs2, censoring_cap([1, 5], x, (; days = [1, 5], counts = [3, 4]))
+    )
+    x = [10.0, 2.0]
+    cache = Mooncake.prepare_gradient_cache(f, x)
+    @test Mooncake.value_and_gradient!!(cache, f, x)[2][2] ≈ [20.0, 0.0]
 end
 
 @testitem "Mooncake rules: the joint's likelihood rules fire" tags = [:ad] begin
