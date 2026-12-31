@@ -94,6 +94,10 @@ The box it creates costs on every gradient.
 The fix in every case is to compute into a separate binding and assign the captured name exactly once.
 Write a branch as an expression whose value is assigned, `x = if cond ... else ... end`, or as a ternary, rather than assigning `x` inside it.
 
+Enzyme also rejects a `vcat` that joins a view to an array, with an `IllegalTypeAnalysisException`.
+Copy the view first, as in `vcat(x, collect(view))`.
+A vector drawn with `~` can be a view.
+
 `test/test_boxed_captures.jl` enforces this for every method defined under `src/models/`.
 It walks the module's bindings rather than calling `methods` on the model constructors, because `@model` puts the model body in a gensym-named evaluator method and that generated method, not the user-facing constructor, is what AD differentiates.
 To check one method by hand:

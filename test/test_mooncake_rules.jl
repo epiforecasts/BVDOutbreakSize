@@ -1144,8 +1144,8 @@ end
 
     ## Delays a warm-up proposal can reach. Those with no usable mass give
     ## `NaN` weights and pass no derivative. A shape too large for the
-    ## incomplete gamma derivative to converge passes `NaN` to the shape rather than
-    ## throwing.
+    ## incomplete gamma derivative to converge passes `NaN` to the shape
+    ## rather than throwing.
     pmf_grad(d) = Mooncake.value_and_pullback!!(
         Mooncake.build_rrule(discretise_censored, d, 20), ones(21),
         discretise_censored, d, 20

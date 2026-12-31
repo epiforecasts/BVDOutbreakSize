@@ -129,8 +129,8 @@ so this module carries no Enzyme dependency of its own and stays usable
 from the main test environment, which excludes it.
 
 Which Enzyme pairs register is left to
-[`gradient_is_finite`](@ref): Enzyme differentiates the single-stream
-composers but not `bvd_joint` (epiforecasts/BVDOutbreakSize#445).
+[`gradient_is_finite`](@ref), as Enzyme does not differentiate every
+scenario ([`enzyme_broken_scenarios`](@ref)).
 """
 function backends()
     ## `Any` for the adtype, not the element type Julia would infer from the
@@ -465,8 +465,8 @@ Scenario names whose Enzyme gradient is known to fail. Over-listing is
 safe; a failure not listed here reds the run.
 """
 function enzyme_broken_scenarios()
-    ## `bvd_joint` differentiates, but its first gradient takes about half an
-    ## hour to compile, past the time limit of the run.
+    ## `bvd_joint` on this small data stops with a type error in
+    ## `confirmed_cases_model`. On the real data it differentiates.
     ## `treatment_only_model` has no confirmed count to score, so it samples
     ## one into a `Union{Missing, Int}` container, which Enzyme rejects.
     return Set(["bvd_joint", "treatment_only_model"])

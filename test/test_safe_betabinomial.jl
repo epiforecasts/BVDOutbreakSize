@@ -158,4 +158,7 @@ end
         end
     end
     @test logpdf(BetaBinomialVector([5], [0.3], 0.1), [6]) == -Inf
+    for (p, ρ) in ((NaN, 0.1), (0.3, NaN), (Inf, 0.1), (0.3, Inf))
+        @test isnan(logpdf(BetaBinomialVector([5], [p], ρ), [2]))
+    end
 end

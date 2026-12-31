@@ -966,9 +966,7 @@ end
 ## Written as a ratio of two non-negative volumes it lies in [0, 1] with no
 ## limit applied, and the positivity then lies between the assay's
 ## false-positive rate and its sensitivity. `1e-8` specimens of background
-## give an empty window a share of zero. A top-level function with an indexed
-## loop, as a closure in the `@model` body is boxed and Enzyme cannot
-## differentiate through it.
+## give an empty window a share of zero.
 function composition_positivity(
         bvd_window, pool_window, c_window, δ0, dscale, s_test, spec
     )
@@ -1219,11 +1217,8 @@ quantities.
     ## the data start rather than rolling the (now-gated) pre-testing volume.
     ## Mirrors the late-window pinning at `late_start`.
     early_p = p_pos[1:n_early]
-    ## Bound unconditionally to one array allocation site rather than a
-    ## two-branch ternary, whose pointer-PHI Enzyme's `nodecayed_phis!` LLVM
-    ## pass cannot trace. With no early window days the edge is the singleton
-    ## `[start]`, so `bin_increments(...)[2:end]` is empty, the same value a
-    ## `similar(analysed_daily, 0)` branch would give.
+    ## With no early window days the edge is `[start]` alone, so the volume
+    ## is empty.
     early_edges = n_early > 0 ?
         vcat(windows.early_start, windows.early_days) :
         [windows.early_start]
@@ -1257,7 +1252,6 @@ quantities.
     ## starts the accumulation at the last laboratory day, avoiding
     ## double-counting the observed-window volume.
     late_p = p_pos[(n_early + n_obs + 1):nv]
-    ## Unconditional single-allocation binding, as for `early_volume` above.
     late_edges = n_late > 0 ? vcat(windows.late_start, windows.late_days) :
         [windows.late_start]
     late_volume = bin_increments(analysed_daily, late_edges)[2:end]
@@ -1314,10 +1308,7 @@ quantities.
     )
 
     ## Plain `=`, not `:=`: these are surfaced through the returned NamedTuple
-    ## and re-tracked at the joint level (`joint.jl`), so `:=` here would be
-    ## redundant. It would also build a DynamicPPL tracking closure capturing
-    ## the branch-assigned (so boxed) `p_pos`, whose pointer-PHI Enzyme's
-    ## `nodecayed_phis!` pass cannot differentiate through.
+    ## and re-tracked at the joint level (`joint.jl`).
     expected_analysed = safe_rate(sum(upto(analysed_daily, nc)))
     ## Expected confirmed at the cut-off and the overall positivity, over the
     ## modelled early volume, the observed cumulative analysed windows and the
@@ -1329,9 +1320,7 @@ quantities.
     z = zero(τ_test)
     amask = windows.late_analysed .> 0
     late_den_a = float.(windows.late_analysed)
-    ## Unconditional broadcasts, as for `early_volume` above: with
-    ## `n_late = 0` every operand is empty, so the `ifelse.` result is empty
-    ## too, without a two-allocation pointer-PHI.
+    ## With `n_late = 0` every operand is empty, so the results are too.
     late_den = ifelse.(amask, late_den_a, late_volume)
     late_expected = ifelse.(amask, late_p .* late_den_a, late_mean)
     denom = sum(early_volume; init = z) + float(sum(windows.obs_analysed)) +
@@ -3186,9 +3175,8 @@ truncation case, and is the building block both `G` and the delay-weighted
 returned value is constant for every `δ >= D-1`.
 
 Pure, top-level and allocation-free (a single indexed `@inbounds` loop, no
-closures), so it composes AD-transparently into the vectorised moment and
-total functions below, avoiding the Enzyme boxing a `map(...) do` or a
-closure over `logit_h0`/`γ` inside an `@model` body hits.
+closures), so it is cheap to differentiate inside the vectorised moment and
+total functions below.
 """
 function onset_report_cdf(
         δ::Integer, logit_h0::AbstractVector,

@@ -17,8 +17,8 @@ it without `Enzyme` loaded raises a `MethodError`. The
 `SpecialFunctions.gamma` `EnzymeRule` that the Beta and NegativeBinomial
 normalising constants reach comes from CensoredDistributions' own Enzyme
 extension. Enzyme differentiates the joint and the zone model and matches
-Mooncake. The joint takes about half an hour to compile and is slower per
-gradient, so Mooncake remains the package default for fitting.
+Mooncake. The joint takes about half an hour to compile and over twice as long
+per gradient, so Mooncake remains the package default for fitting.
 """
 function enzyme_adtype end
 
