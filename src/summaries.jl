@@ -696,6 +696,9 @@ patch, with columns `draw`, `patch`, `as_of` and `log_rt`.
 National rows have `patch` "national" and patch rows take their name from
 `patch_names`. Rows sharing `draw` come from the same posterior draw, so the
 covariance between the nation and the provinces can be taken from them.
+A draw with a reproduction number of zero has `log_rt = -Inf`.
+`as_of` is written to the `as_of` column as given and does not select the
+date read; pass the chain's cut-off date.
 """
 function joint_log_rt_draws(
         chn, n_patches::Integer = length(PROVINCE_NAMES);
